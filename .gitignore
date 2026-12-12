@@ -1,0 +1,22 @@
+# Python 虚拟环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# 云端运行日志、断点缓存与打包产物
+*.log
+nohup.out
+*.tar.gz
+*.zip
+data/outputs/checkpoints/
+data/outputs/bc_models/*.pt
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

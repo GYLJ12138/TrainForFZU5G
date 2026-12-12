@@ -1,0 +1,40 @@
+[
+  {
+    "instance_name": "EM01",
+    "train_instance_name": "EM01_TRAIN",
+    "num_samples": 512,
+    "input_dim": 45,
+    "epochs": 20,
+    "final_loss": 1.747,
+    "train_acc": 0.248,
+    "action_counts": {
+      "JBX": 62,
+      "TPX": 88,
+      "MPX": 83,
+      "Swap": 78,
+      "Reassign": 117,
+      "Improve": 84
+    },
+    "data_gen_sec": 0.49,
+    "train_sec": 6.05
+  },
+  {
+    "instance_name": "TX01_小批量快反",
+    "train_instance_name": "TX01_小批量快反_TRAIN",
+    "num_samples": 512,
+    "input_dim": 63,
+    "epochs": 20,
+    "final_loss": 1.7319,
+    "train_acc": 0.2598,
+    "action_counts": {
+      "JBX": 56,
+      "TPX": 67,
+      "MPX": 73,
+      "Swap": 82,
+      "Reassign": 133,
+      "Improve": 101
+    },
+    "data_gen_sec": 0.585,
+    "train_sec": 0.929
+  }
+]

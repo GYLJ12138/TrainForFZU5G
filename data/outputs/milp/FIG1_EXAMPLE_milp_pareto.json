@@ -1,0 +1,60 @@
+{
+  "instance": "FIG1_EXAMPLE",
+  "pareto_solutions": [
+    {
+      "epsilon": 31.0,
+      "cmax": 31.0,
+      "tec": 121.0,
+      "pe": 71.0,
+      "ie": 22.0,
+      "te": 28.0,
+      "solve_time_sec": 0.207,
+      "status": "Optimal",
+      "assignments": {
+        "operations": [
+          {
+            "job_id": 1,
+            "op_index": 1,
+            "machine_id": 1,
+            "agv_id": 1,
+            "start_time": 6.0,
+            "arrive_time": 6.0
+          },
+          {
+            "job_id": 1,
+            "op_index": 2,
+            "machine_id": 1,
+            "agv_id": 0,
+            "start_time": 17.0,
+            "arrive_time": 17.0
+          },
+          {
+            "job_id": 2,
+            "op_index": 1,
+            "machine_id": 2,
+            "agv_id": 2,
+            "start_time": 8.0,
+            "arrive_time": 8.0
+          },
+          {
+            "job_id": 2,
+            "op_index": 2,
+            "machine_id": 2,
+            "agv_id": 0,
+            "start_time": 22.0,
+            "arrive_time": 22.0
+          }
+        ],
+        "LM": {
+          "1": 31.0,
+          "2": 31.0,
+          "3": 0.0
+        },
+        "LA": {
+          "1": 6.0,
+          "2": 8.0
+        }
+      }
+    }
+  ]
+}

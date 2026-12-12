@@ -1,0 +1,31 @@
+{
+  "random_seed": 42,
+  "ilmpea": {
+    "population_size": 200,
+    "crossover_prob": 0.8,
+    "fusion_interval": 100,
+    "search_interval": 20,
+    "search_trials": 40
+  },
+  "imitation_learning": {
+    "expert_samples": 1024,
+    "hidden_dims": [512, 256, 128, 64],
+    "batch_size": 32,
+    "epochs": 20,
+    "learning_rate": 0.0001,
+    "dropout": 0.0
+  },
+  "milp": {
+    "time_limit_sec": 600,
+    "epsilon_tiebreak_weight": 1e-5
+  },
+  "benchmark": {
+    "runs_per_instance": 10,
+    "stop_time_multiplier_per_op": 2.0,
+    "count_bc_time_in_budget": true
+  },
+  "textile_cost": {
+    "electricity_price_rmb_per_kwh": 0.85,
+    "energy_unit_to_kwh": 0.02
+  }
+}

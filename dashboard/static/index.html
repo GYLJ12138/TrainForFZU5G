@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-view="shopfloor">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>纺织节能 FJSP-AGV 智能排产双视图 MES 看板</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- 顶部全局导航栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">MES</div>
+      <div class="brand-text">
+        <h1>纺织节能 FJSP-AGV 智能排产系统</h1>
+        <p id="dataSourceBanner">正在加载算法同源数据...</p>
+      </div>
+    </div>
+
+    <!-- 双视图角色切换 -->
+    <nav class="view-switcher" aria-label="视图角色切换">
+      <button class="view-btn active" data-target="shopfloor" type="button">
+        <span class="dot dot-live"></span>车间现场大屏
+      </button>
+      <button class="view-btn" data-target="management" type="button">
+        <span class="dot dot-mgmt"></span>管理端分析视图
+      </button>
+    </nav>
+
+    <!-- 全局算例与 Pareto 方案上下文 -->
+    <div class="context-bar">
+      <label class="select-wrap">
+        <span>生产算例</span>
+        <select id="instanceSelect"></select>
+      </label>
+      <div class="solution-pills" id="solutionPills" title="切换 ILMPEA 求出的不同 Pareto 非支配排产方案"></div>
+    </div>
+  </header>
+
+  <!-- 错误/空态提示 -->
+  <div id="errorBanner" class="error-banner hidden"></div>
+
+  <main class="container">
+    <!-- ==================== 视图 1：车间现场大屏（高对比深色工业风格） ==================== -->
+    <section id="viewShopfloor" class="view-section active">
+      <!-- 现场核心运行态条 -->
+      <div class="sf-ribbon">
+        <div class="sf-stat-card">
+          <div class="sf-label">机台实时运转</div>
+          <div class="sf-value" id="sfActiveMachines">-- / --</div>
+          <div class="sf-sub" id="sfMachineBreakdown">加工 -- · 换型 -- · 空转 --</div>
+        </div>
+        <div class="sf-stat-card">
+          <div class="sf-label">AGV 实时运力</div>
+          <div class="sf-value" id="sfActiveAgvs">-- / --</div>
+          <div class="sf-sub" id="sfAgvBreakdown">重载 -- · 空驶 -- · 待命 --</div>
+        </div>
+        <div class="sf-stat-card sf-alert-card">
+          <div class="sf-label">瓶颈机台警示</div>
+          <div class="sf-value" id="sfBottleneckName">--</div>
+          <div class="sf-sub" id="sfBottleneckDetail">负荷率 -- · 决定交期 Cmax=--</div>
+        </div>
+        <div class="sf-stat-card">
+          <div class="sf-label">换型与空转损失</div>
+          <div class="sf-value" id="sfLossTotal">--</div>
+          <div class="sf-sub" id="sfLossDetail">换型 -- · 待料空转 --</div>
+        </div>
+      </div>
+
+      <!-- 班次时间仿真推进控制栏 -->
+      <div class="playback-bar">
+        <div class="pb-controls">
+          <button id="pbToggleBtn" class="pb-btn pb-primary" type="button">▶ 播放班次推演</button>
+          <button id="pbResetBtn" class="pb-btn" type="button">↺ 归零</button>
+          <select id="pbSpeedSelect" class="pb-select" title="推演倍速">
+            <option value="1">1× 实时</option>
+            <option value="4" selected>4× 巡检</option>
+            <option value="12">12× 速览</option>
+          </select>
+        </div>
+        <div class="pb-slider-wrap">
+          <span class="pb-time-label">当前仿真时刻 <strong id="pbTimeReadout">t = 0.0</strong> / <span id="pbMaxTime">0.0</span></span>
+          <input id="pbSlider" type="range" min="0" max="100" step="0.5" value="0" />
+        </div>
+        <div class="pb-quick-jumps">
+          <button class="pb-chip" data-ratio="0.15" type="button">开工初期</button>
+          <button class="pb-chip" data-ratio="0.50" type="button">中段高峰</button>
+          <button class="pb-chip" data-ratio="0.85" type="button">瓶颈收尾</button>
+          <button class="pb-chip" data-ratio="1.0" type="button">全班完工</button>
+        </div>
+      </div>
+
+      <!-- 中部两列：机台实时状态矩阵 + AGV 与停台排行 -->
+      <div class="sf-main-grid">
+        <div class="sf-panel">
+          <div class="panel-head">
+            <h2>车间机台实时监控矩阵</h2>
+            <div class="legend-inline">
+              <span class="lg-item"><i class="sw sw-run"></i>加工中</span>
+              <span class="lg-item"><i class="sw sw-co"></i>换款换型</span>
+              <span class="lg-item"><i class="sw sw-idle"></i>待料空转</span>
+              <span class="lg-item"><i class="sw sw-done"></i>已完工停台</span>
+            </div>
+          </div>
+          <div id="sfMachineGrid" class="machine-grid"></div>
+        </div>
+
+        <div class="sf-side-col">
+          <div class="sf-panel">
+            <div class="panel-head">
+              <h2>AGV 物流搬运实时监控</h2>
+              <span class="panel-tag">LU ↔ 机台闭环</span>
+            </div>
+            <div id="sfAgvList" class="agv-list"></div>
+          </div>
+
+          <div class="sf-panel">
+            <div class="panel-head">
+              <h2>停台损失排行（空转 + 换型）</h2>
+              <span class="panel-tag">降本提效聚焦</span>
+            </div>
+            <div id="sfDowntimeRank" class="rank-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部全宽：交互式实时排程甘特图 -->
+      <div class="sf-panel gantt-panel">
+        <div class="panel-head">
+          <h2>车间机台 × AGV 协同动态甘特图</h2>
+          <div class="legend-inline">
+            <span class="lg-item"><i class="sw sw-crit"></i>红框=关键路径</span>
+            <span class="lg-item"><i class="sw sw-co"></i>斜纹=换款换型</span>
+            <span class="lg-item"><i class="sw sw-idle-box"></i>虚框=待料空转</span>
+            <span class="lg-item"><i class="sw sw-agv-load"></i>AGV重载</span>
+            <span class="lg-item"><i class="sw sw-agv-empty"></i>AGV空驶</span>
+          </div>
+        </div>
+        <div id="sfGanttContainer" class="svg-scroll-wrap"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图 2：管理端分析视图（专业浅色决策分析台） ==================== -->
+    <section id="viewManagement" class="view-section">
+      <!-- 经营核心 KPI 卡片行 -->
+      <div class="mg-kpi-grid">
+        <div class="mg-kpi-card">
+          <div class="mg-kpi-label">最大完工时间 (Makespan)</div>
+          <div class="mg-kpi-val" id="mgCmax">--</div>
+          <div class="mg-kpi-sub" id="mgCmaxDelta">--</div>
+        </div>
+        <div class="mg-kpi-card">
+          <div class="mg-kpi-label">综合总能耗 (TEC) / 预估电费</div>
+          <div class="mg-kpi-val" id="mgTecCost">--</div>
+          <div class="mg-kpi-sub" id="mgKwhSub">--</div>
+        </div>
+        <div class="mg-kpi-card">
+          <div class="mg-kpi-label">车间平均设备稼动率 (OEE)</div>
+          <div class="mg-kpi-val" id="mgOee">--</div>
+          <div class="mg-kpi-sub" id="mgOeeSub">--</div>
+        </div>
+        <div class="mg-kpi-card">
+          <div class="mg-kpi-label">订单准时交付率</div>
+          <div class="mg-kpi-val" id="mgOnTime">--</div>
+          <div class="mg-kpi-sub" id="mgOnTimeSub">--</div>
+        </div>
+        <div class="mg-kpi-card">
+          <div class="mg-kpi-label">瓶颈设备与关键工序</div>
+          <div class="mg-kpi-val" id="mgBottleneck">--</div>
+          <div class="mg-kpi-sub" id="mgBottleneckSub">--</div>
+        </div>
+      </div>
+
+      <!-- 决策权衡行：Pareto 交互图 + 能耗电费拆解 -->
+      <div class="mg-two-col">
+        <div class="mg-card">
+          <div class="panel-head">
+            <div>
+              <h2>Pareto 交期-能耗权衡决策前沿</h2>
+              <p class="panel-desc">点击图上 ILMPEA 绿色圆点，可直接切换全站排产方案并联动刷新大屏与明细表</p>
+            </div>
+            <span class="badge-mgmt" id="mgActivePlanBadge">--</span>
+          </div>
+          <div id="mgParetoContainer" class="chart-box"></div>
+          <div id="mgTradeoffNote" class="insight-strip"></div>
+        </div>
+
+        <div class="mg-card">
+          <div class="panel-head">
+            <div>
+              <h2>PE / IE / TE 三项能耗与工业电费拆解</h2>
+              <p class="panel-desc">呼应论文 Fig. 13：量化机台加工、空转待机与 AGV 搬运的能耗占比及节电潜力</p>
+            </div>
+            <span class="badge-mgmt">0.85 元/kWh</span>
+          </div>
+          <div class="energy-split-layout">
+            <div id="mgEnergyDonut" class="donut-box"></div>
+            <div id="mgEnergyTable" class="energy-breakdown"></div>
+          </div>
+          <div id="mgEnergyInsight" class="insight-strip insight-amber"></div>
+        </div>
+      </div>
+
+      <!-- 订单级效率与能耗台账 -->
+      <div class="mg-card">
+        <div class="panel-head">
+          <div>
+            <h2>纺织订单级效率、交期与能耗明细表</h2>
+            <p class="panel-desc">完全由当前选中 Pareto 解的解码结果自动汇总，严禁人工静态填报</p>
+          </div>
+          <span class="badge-mgmt" id="mgOrderCountBadge">-- 笔订单</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>订单编号</th>
+                <th>面料与款式</th>
+                <th>批量 (米)</th>
+                <th>目标交期</th>
+                <th>开工 → 完工</th>
+                <th>有效加工</th>
+                <th>等待+搬运</th>
+                <th>加工能耗</th>
+                <th>交付状态</th>
+              </tr>
+            </thead>
+            <tbody id="mgOrderTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 算法对比评估与汇报级成品图库 -->
+      <div class="mg-two-col">
+        <div class="mg-card">
+          <div class="panel-head">
+            <div>
+              <h2>多算法基准性能与统计检验（GD / IGD / HV）</h2>
+              <p class="panel-desc" id="mgBenchMeta">同源读取自 benchmark_summary.json</p>
+            </div>
+            <span class="badge-mgmt" id="mgAnovaBadge">ANOVA p=--</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table compact">
+              <thead>
+                <tr>
+                  <th>算法</th>
+                  <th>GD ↓</th>
+                  <th>IGD ↓</th>
+                  <th>HV ↑</th>
+                  <th>全算例 HV</th>
+                  <th>vs ILMPEA p</th>
+                </tr>
+              </thead>
+              <tbody id="mgAlgoTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="mg-card">
+          <div class="panel-head">
+            <div>
+              <h2>汇报级 300 DPI 成品图与矢量图库</h2>
+              <p class="panel-desc">与本看板严格同源，点击可放大预览或下载 SVG 矢量图用于 PPT/论文</p>
+            </div>
+            <span class="badge-mgmt" id="mgFigCountBadge">0 张图</span>
+          </div>
+          <div id="mgFigureGrid" class="figure-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 悬浮 Tooltip -->
+  <div id="ganttTooltip" class="tooltip hidden"></div>
+
+  <!-- 图片放大灯箱 -->
+  <div id="lightboxModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-head">
+        <strong id="lightboxTitle">图表预览</strong>
+        <div class="modal-actions">
+          <a id="lightboxSvgLink" class="modal-link" target="_blank" rel="noopener">下载 SVG 矢量图</a>
+          <button id="lightboxClose" class="modal-close" type="button">✕ 关闭</button>
+        </div>
+      </div>
+      <img id="lightboxImg" alt="汇报级图表预览" />
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
