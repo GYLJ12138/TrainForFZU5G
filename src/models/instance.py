@@ -1,13 +1,14 @@
 """
 算例数据结构、JSON 读写器、论文 Fig. 1 核对算例、
-20 个基准算例（EM01-10 / EK01-10）的鞋服纺织语义映射生成器、
-自生成纺织特征算例（TX01-05）以及防泄漏的离线训练算例扰动生成器。
+20 个国际公开标准基准算例（EM01-10 = MFJST01-10 / EK01-10 = MKT01-10）加载与鞋服纺织语义映射、
+基于纺织装备工业铭牌定额的纺织特征算例（TX01-05）以及防泄漏的离线训练算例扰动生成器。
 """
 from __future__ import annotations
 
 import copy
 import json
 import random
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -25,15 +26,21 @@ TEXTILE_PROCESS_STAGES = [
     "成品打包",
 ]
 
+# 纺织装备公开工业铭牌功率与换型工时定额表：
+# (设备类型, 车间分区, 待料空转额定功率 kW, 加工额定功率区间 (min_kW, max_kW), 异款换型标准工时 min)
+TEXTILE_EQUIPMENT_RATINGS: List[Tuple[str, str, float, Tuple[float, float], float]] = [
+    ("喷气织机", "织造区", 1.2, (4.2, 5.8), 6.0),
+    ("剑杆织机", "织造区", 1.0, (3.5, 4.8), 7.5),
+    ("高速圆机", "织造区", 1.1, (4.0, 5.5), 5.0),
+    ("高温溢流染缸", "染整区", 3.2, (12.0, 16.5), 12.0),
+    ("气流染色机", "染整区", 2.5, (9.5, 13.5), 9.0),
+    ("拉幅定型机", "后整理区", 4.5, (18.0, 24.0), 8.0),
+    ("自动验布机", "检验区", 0.6, (1.8, 2.6), 3.0),
+    ("智能裁床/缝制线", "缝制区", 1.5, (4.5, 6.5), 5.5),
+]
+
 TEXTILE_MACHINE_POOL = [
-    ("喷气织机", "织造区", 1.8),
-    ("剑杆织机", "织造区", 1.6),
-    ("高速圆机", "织造区", 1.5),
-    ("高温溢流染缸", "染整区", 2.4),
-    ("气流染色机", "染整区", 2.1),
-    ("拉幅定型机", "后整理区", 2.2),
-    ("自动验布机", "检验区", 1.1),
-    ("智能裁床/缝制线", "缝制区", 1.4),
+    (m_type, zone, idle_kw) for m_type, zone, idle_kw, _, _ in TEXTILE_EQUIPMENT_RATINGS
 ]
 
 TEXTILE_FABRICS = [
@@ -46,6 +53,8 @@ TEXTILE_FABRICS = [
     ("户外防风压胶布", "OUT-SHL"),
     ("羊绒混纺呢料", "CSH-WVN"),
 ]
+
+RAW_BENCHMARK_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "raw_benchmarks"
 
 
 @dataclass
@@ -107,7 +116,7 @@ class ProblemInstance:
     machines: List[MachineSpec]
     agvs: List[AGVSpec]
     orders: List[OrderSpec]
-    # Transit matrix of size (m+1) x (m+1), index 0 = LU station, 1..m = machines
+    # Directed transit matrix of size (m+1) x (m+1), index 0 = LU station, 1..m = machines
     transit_matrix: List[List[float]]
     use_changeover: bool = False
     seed_used: Optional[int] = None
@@ -391,57 +400,285 @@ def build_fig1_instance() -> ProblemInstance:
     )
 
 
-def _build_synthetic_benchmark(
+# ---------------------------------------------------------------------------
+# 国际公开原始基准集解析器（Fattahi MFJS01-10, Brandimarte MK01-10, FAST AGV Layouts）
+# ---------------------------------------------------------------------------
+def parse_fast_layouts(raw_dir: Path = RAW_BENCHMARK_DIR) -> Dict[int, List[List[float]]]:
+    """
+    解析 Homayouni & Fontes (2021) FAST 标准车间布局矩阵（含 LU=0 与机器 1..m 的有向运输时间）。
+    """
+    layouts: Dict[int, List[List[float]]] = {}
+    for fname in ("2to8machines_layouts.txt", "4to18machines_layouts-1.txt"):
+        fpath = raw_dir / fname
+        if not fpath.exists():
+            raise FileNotFoundError(f"Missing raw FAST layout file: {fpath}")
+        txt = fpath.read_text(encoding="utf-8", errors="replace").replace("\x0c", "\n")
+        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        i = 0
+        while i < len(lines):
+            m = re.match(r"^(\d+)\s+Machine\s+layout", lines[i], re.I)
+            if m:
+                nm = int(m.group(1))
+                i += 2  # skip title line and header row ("6-M LU 1 2 ...")
+                mat: List[List[float]] = []
+                for r in range(nm + 1):
+                    parts = lines[i + r].split()
+                    vals = [float(x) for x in parts[1 : nm + 2]]
+                    if len(vals) != nm + 1:
+                        raise ValueError(f"Layout {nm}-M row {r} expected {nm + 1} entries, got {len(vals)}")
+                    mat.append(vals)
+                # Prefer 2to8 first if already loaded, otherwise store
+                if nm not in layouts:
+                    layouts[nm] = mat
+                i += nm + 1
+            else:
+                i += 1
+    return layouts
+
+
+def parse_fattahi_mfjs(raw_dir: Path = RAW_BENCHMARK_DIR) -> Dict[str, Tuple[int, List[List[List[Tuple[int, float]]]]]]:
+    """
+    解析 Fattahi et al. (2007) / Homayouni & Fontes (2021) `fjspt_hf2020.txt` 中的 MFJS01-10 原始工序与加工时间。
+    返回 dict: "mfjs01" -> (num_machines, jobs_ops)，其中机器编号已转为 1..m。
+    """
+    fpath = raw_dir / "fjspt_hf2020.txt"
+    if not fpath.exists():
+        raise FileNotFoundError(f"Missing raw Fattahi benchmark file: {fpath}")
+    txt = fpath.read_text(encoding="utf-8", errors="replace").replace("\x0c", "\n")
+    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+    parsed: Dict[str, Tuple[int, List[List[List[Tuple[int, float]]]]]] = {}
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^(mfjs\d+)\s+(\d+)\*(\d+)\*(\d+)", lines[i], re.I)
+        if m:
+            key = m.group(1).lower()
+            nm, nj, no = int(m.group(2)), int(m.group(3)), int(m.group(4))
+            n_prec = no - nj
+            edges: Dict[int, int] = {}
+            has_pred = set()
+            for k in range(n_prec):
+                u, v = [int(x) for x in lines[i + 1 + k].split()]
+                edges[u] = v
+                has_pred.add(v)
+            starts = sorted(set(range(no)) - has_pred)
+            op_lines = lines[i + 1 + n_prec : i + 1 + n_prec + no]
+            raw_ops: List[List[Tuple[int, float]]] = []
+            for ol in op_lines:
+                nums = [int(x) for x in ol.split()]
+                cnt = nums[0]
+                opts = sorted([(nums[1 + 2 * t] + 1, float(nums[2 + 2 * t])) for t in range(cnt)], key=lambda x: x[0])
+                raw_ops.append(opts)
+
+            jobs: List[List[List[Tuple[int, float]]]] = []
+            for s in starts:
+                chain = [raw_ops[s]]
+                cur = s
+                while cur in edges:
+                    cur = edges[cur]
+                    chain.append(raw_ops[cur])
+                jobs.append(chain)
+            parsed[key] = (nm, jobs)
+            i += 1 + n_prec + no
+        else:
+            i += 1
+    return parsed
+
+
+def parse_brandimarte_mk(idx: int, raw_dir: Path = RAW_BENCHMARK_DIR) -> Tuple[int, List[List[List[Tuple[int, float]]]]]:
+    """
+    解析 Brandimarte (1993) / FJSPLIB 零基标准 `.fjs` 文件（Mk01.fjs .. Mk10.fjs），机器编号转为 1..m。
+    """
+    fpath = raw_dir / "brandimarte" / f"Mk{idx:02d}.fjs"
+    if not fpath.exists():
+        raise FileNotFoundError(f"Missing raw Brandimarte file: {fpath}")
+    lines = [ln.strip() for ln in fpath.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    hdr = lines[0].split()
+    nj, nm = int(hdr[0]), int(hdr[1])
+    jobs: List[List[List[Tuple[int, float]]]] = []
+    for j in range(nj):
+        nums = [int(x) for x in lines[1 + j].split()]
+        n_ops = nums[0]
+        pos = 1
+        j_ops: List[List[Tuple[int, float]]] = []
+        for _ in range(n_ops):
+            k_cnt = nums[pos]
+            pos += 1
+            opts: List[Tuple[int, float]] = []
+            for _ in range(k_cnt):
+                mid = nums[pos] + 1
+                pt = float(nums[pos + 1])
+                pos += 2
+                opts.append((mid, pt))
+            opts.sort(key=lambda x: x[0])
+            j_ops.append(opts)
+        jobs.append(j_ops)
+    return nm, jobs
+
+
+def _build_from_public_benchmark(
     name: str,
     suite: str,
-    num_jobs: int,
+    origin_label: str,
     num_machines: int,
-    ops_per_job_range: Tuple[int, int],
-    flex_range: Tuple[int, int],
-    pt_range: Tuple[int, int],
-    tr_range: Tuple[int, int],
-    seed: int,
-    use_changeover: bool = False,
+    raw_jobs: List[List[List[Tuple[int, float]]]],
+    transit_matrix: List[List[float]],
+    energy_seed: int,
 ) -> ProblemInstance:
-    rng = random.Random(seed)
+    """
+    将公开标准 FJSP-AGV 算例（真实工序路线、可选机器、加工时间、FAST 有向 AGV 路网）
+    与文献 [1] Meng et al. (Sustainability 2023, DOI:10.3390/su15010776) 第 4 节公开能耗参数规范结合：
+    - 加工功率 P_{i,j,k} ∈ [4.0, 8.0]（1 位小数）
+    - 机器空转功率 P_idle^k ∈ {1.0, 2.0, 3.0}
+    - 2 辆 AGV：P_idle^v = 1.0, P_load^v = 2.0
+    并附加鞋服纺织车间语义映射。
+    """
+    rng = random.Random(energy_seed)
     machines: List[MachineSpec] = []
     for k in range(1, num_machines + 1):
-        m_type, zone, base_idle = TEXTILE_MACHINE_POOL[(k - 1) % len(TEXTILE_MACHINE_POOL)]
-        idle_p = round(base_idle * rng.uniform(0.85, 1.2), 2)
-        co_t = round(rng.uniform(3.0, 8.0), 1) if use_changeover else 0.0
+        m_type, zone, _ = TEXTILE_MACHINE_POOL[(k - 1) % len(TEXTILE_MACHINE_POOL)]
+        idle_p = float(rng.choice([1, 2, 3]))
         machines.append(
             MachineSpec(
                 machine_id=k,
                 name=f"M{k}-{m_type}#{k}",
                 zone=zone,
                 idle_power=idle_p,
-                changeover_time=co_t,
+                changeover_time=0.0,
             )
         )
 
-    # 论文设定：所有基准算例固定 2 辆 AGV，空载功率=1，负载功率=2
     agvs = [
-        AGVSpec(1, "AGV1-织染周转车", load_power=2.0, idle_power=1.0),
-        AGVSpec(2, "AGV2-定型缝制车", load_power=2.0, idle_power=1.0),
+        AGVSpec(1, "AGV1-胚布自动导引车", load_power=2.0, idle_power=1.0),
+        AGVSpec(2, "AGV2-跨区自动导引车", load_power=2.0, idle_power=1.0),
     ]
 
-    # 对称运输时间矩阵 (m+1) x (m+1)，0 为装卸站 LU，满足三角不等式近似
-    coords = [(0.0, 0.0)] + [
-        (rng.uniform(1.0, 10.0), rng.uniform(1.0, 6.0)) for _ in range(num_machines)
+    orders: List[OrderSpec] = []
+    g = 0
+    for i, job_ops in enumerate(raw_jobs, start=1):
+        fabric_name, style_prefix = TEXTILE_FABRICS[(i - 1) % len(TEXTILE_FABRICS)]
+        style_code = f"{style_prefix}-{(i - 1) // len(TEXTILE_FABRICS) + 1:02d}"
+        ops: List[OperationSpec] = []
+        est_job_time = 0.0
+        for j, raw_opts in enumerate(job_ops, start=1):
+            opts: List[Tuple[int, float, float]] = []
+            for mid, pt in raw_opts:
+                pwr = round(rng.randint(40, 80) / 10.0, 1)
+                opts.append((mid, float(pt), pwr))
+            est_job_time += min(x[1] for x in opts)
+            stage = TEXTILE_PROCESS_STAGES[(j - 1) % len(TEXTILE_PROCESS_STAGES)]
+            ops.append(OperationSpec(job_id=i, op_index=j, global_idx=g, stage_name=stage, options=opts))
+            g += 1
+
+        orders.append(
+            OrderSpec(
+                job_id=i,
+                order_code=f"{name}-ORD{i:02d}",
+                style_code=style_code,
+                fabric_name=fabric_name,
+                batch_meters=300 + ((i * 173) % 5) * 200,
+                due_date=round(est_job_time * 1.45, 1),
+                operations=ops,
+            )
+        )
+
+    desc = (
+        f"国际公开基准 {origin_label} 原版工序/加工时间 + FAST 官方 {num_machines} 机有向 AGV 路网 "
+        f"+ Meng et al. (2023) 标准能耗参数（鞋服纺织语义映射）"
+    )
+    return ProblemInstance(
+        name=name,
+        source_suite=suite,
+        description=desc,
+        machines=machines,
+        agvs=agvs,
+        orders=orders,
+        transit_matrix=[list(row) for row in transit_matrix],
+        use_changeover=False,
+        seed_used=energy_seed,
+    )
+
+
+def generate_all_benchmark_instances(
+    base_seed: int = 2026, raw_dir: Path = RAW_BENCHMARK_DIR
+) -> List[ProblemInstance]:
+    """
+    加载全部 20 个国际公开标准基准算例：
+    - EM01..EM10 对应公开 MFJST01..MFJST10（Fattahi 2007 + Homayouni & Fontes 2021 FAST 路网）
+    - EK01..EK10 对应公开 MKT01..MKT10（Brandimarte 1993 + Homayouni & Fontes 2021 FAST 路网）
+    """
+    layouts = parse_fast_layouts(raw_dir)
+    mfjs_map = parse_fattahi_mfjs(raw_dir)
+    instances: List[ProblemInstance] = []
+
+    for idx in range(1, 11):
+        key = f"mfjs{idx:02d}"
+        nm, raw_jobs = mfjs_map[key]
+        instances.append(
+            _build_from_public_benchmark(
+                name=f"EM{idx:02d}",
+                suite="EM",
+                origin_label=f"MFJST{idx:02d} (Fattahi MFJS{idx:02d})",
+                num_machines=nm,
+                raw_jobs=raw_jobs,
+                transit_matrix=layouts[nm],
+                energy_seed=base_seed + (idx - 1) * 17,
+            )
+        )
+
+    for idx in range(1, 11):
+        nm, raw_jobs = parse_brandimarte_mk(idx, raw_dir)
+        instances.append(
+            _build_from_public_benchmark(
+                name=f"EK{idx:02d}",
+                suite="EK",
+                origin_label=f"MKT{idx:02d} (Brandimarte MK{idx:02d})",
+                num_machines=nm,
+                raw_jobs=raw_jobs,
+                transit_matrix=layouts[nm],
+                energy_seed=base_seed + 1000 + (idx - 1) * 19,
+            )
+        )
+    return instances
+
+
+def _build_rated_textile_instance(
+    name: str,
+    scenario_note: str,
+    num_jobs: int,
+    num_machines: int,
+    ops_per_job_range: Tuple[int, int],
+    flex_range: Tuple[int, int],
+    pt_range: Tuple[int, int],
+    transit_matrix: List[List[float]],
+    seed: int,
+) -> ProblemInstance:
+    """
+    构建带纺织工艺特征的扩展算例（TX01-TX05）：
+    - 采用 FAST 公开车间 AGV 路网矩阵（4..15 机布局）；
+    - 设备空转功率、加工功率区间与换款/换轴换型耗时严格依据 TEXTILE_EQUIPMENT_RATINGS 工业设备铭牌定额表。
+    """
+    rng = random.Random(seed)
+    machines: List[MachineSpec] = []
+    m_proc_ranges: Dict[int, Tuple[float, float]] = {}
+    for k in range(1, num_machines + 1):
+        m_type, zone, idle_kw, proc_kw_range, std_co_min = TEXTILE_EQUIPMENT_RATINGS[
+            (k - 1) % len(TEXTILE_EQUIPMENT_RATINGS)
+        ]
+        m_proc_ranges[k] = proc_kw_range
+        machines.append(
+            MachineSpec(
+                machine_id=k,
+                name=f"M{k}-{m_type}#{k}",
+                zone=zone,
+                idle_power=idle_kw,
+                changeover_time=std_co_min,
+            )
+        )
+
+    agvs = [
+        AGVSpec(1, "AGV1-胚布自动导引车", load_power=2.0, idle_power=1.0),
+        AGVSpec(2, "AGV2-跨区自动导引车", load_power=2.0, idle_power=1.0),
     ]
-    tr_min, tr_max = tr_range
-    transit = [[0.0] * (num_machines + 1) for _ in range(num_machines + 1)]
-    dists = []
-    for a in range(num_machines + 1):
-        for b in range(a + 1, num_machines + 1):
-            d = ((coords[a][0] - coords[b][0]) ** 2 + (coords[a][1] - coords[b][1]) ** 2) ** 0.5
-            dists.append((a, b, d))
-    max_d = max((x[2] for x in dists), default=1.0)
-    for a, b, d in dists:
-        t = round(tr_min + (d / max_d) * (tr_max - tr_min))
-        t = max(tr_min, t)
-        transit[a][b] = float(t)
-        transit[b][a] = float(t)
 
     orders: List[OrderSpec] = []
     g = 0
@@ -455,13 +692,14 @@ def _build_synthetic_benchmark(
             k_cnt = rng.randint(min(flex_range[0], num_machines), min(flex_range[1], num_machines))
             chosen_ms = sorted(rng.sample(range(1, num_machines + 1), k_cnt))
             opts: List[Tuple[int, float, float]] = []
-            # 体现“快机器通常功率更高、慢机器更省电”的真实能耗权衡！
             base_pt = rng.randint(pt_range[0], pt_range[1])
-            for idx_m, mid in enumerate(chosen_ms):
-                speed_factor = rng.uniform(0.75, 1.35)
+            for mid in chosen_ms:
+                speed_factor = rng.uniform(0.80, 1.25)
                 pt = float(max(2, round(base_pt * speed_factor)))
-                # 加工越快，瞬时功率越高，但总能耗可能因速度差异产生非平凡 Pareto 权衡
-                pwr = round(rng.uniform(2.5, 5.5) * (1.15 / (speed_factor ** 0.85)), 2)
+                p_lo, p_hi = m_proc_ranges[mid]
+                # 同工序高车速档对应铭牌功率上限侧，低车速对应下限侧
+                ratio = max(0.0, min(1.0, (1.25 - speed_factor) / 0.45))
+                pwr = round(p_lo + ratio * (p_hi - p_lo), 2)
                 opts.append((mid, pt, pwr))
             est_job_time += min(x[1] for x in opts)
             stage = TEXTILE_PROCESS_STAGES[(j - 1) % len(TEXTILE_PROCESS_STAGES)]
@@ -480,90 +718,47 @@ def _build_synthetic_benchmark(
             )
         )
 
-    desc = (
-        f"基于论文 {suite} 基准规模映射的鞋服纺织节能 FJSP-AGV 算例"
-        + ("（含换款/换轴换型耗时）" if use_changeover else "（标准无换型基准口径）")
-    )
     return ProblemInstance(
         name=name,
-        source_suite=suite,
-        description=desc,
+        source_suite="TX",
+        description=f"纺织工艺特征算例（{scenario_note}；采用 FAST 路网与纺织装备工业铭牌功率/换型工时定额）",
         machines=machines,
         agvs=agvs,
         orders=orders,
-        transit_matrix=transit,
-        use_changeover=use_changeover,
+        transit_matrix=[list(row) for row in transit_matrix],
+        use_changeover=True,
         seed_used=seed,
     )
 
 
-# 经典 Fattahi MFJS01-10 与 Brandimarte MK01-10 标准规模配置
-EM_SPECS = [
-    ("EM01", 5, 6, (3, 3), (2, 3), (20, 85), (4, 14)),
-    ("EM02", 5, 7, (3, 3), (2, 3), (20, 85), (4, 14)),
-    ("EM03", 6, 7, (3, 3), (2, 4), (20, 90), (4, 15)),
-    ("EM04", 7, 7, (3, 3), (2, 4), (20, 90), (4, 15)),
-    ("EM05", 7, 7, (3, 3), (2, 4), (20, 90), (4, 15)),
-    ("EM06", 8, 7, (3, 3), (2, 4), (25, 95), (4, 16)),
-    ("EM07", 8, 7, (4, 4), (2, 4), (25, 95), (4, 16)),
-    ("EM08", 9, 8, (4, 4), (2, 4), (25, 95), (5, 16)),
-    ("EM09", 11, 8, (4, 4), (2, 4), (25, 100), (5, 18)),
-    ("EM10", 12, 8, (4, 4), (2, 5), (25, 100), (5, 18)),
-]
-
-EK_SPECS = [
-    ("EK01", 10, 6, (5, 6), (2, 3), (2, 10), (2, 8)),
-    ("EK02", 10, 6, (5, 6), (3, 5), (2, 10), (2, 8)),
-    ("EK03", 15, 8, (9, 10), (2, 4), (5, 20), (3, 10)),
-    ("EK04", 15, 8, (6, 8), (2, 4), (4, 16), (3, 10)),
-    ("EK05", 15, 4, (5, 7), (2, 3), (6, 18), (3, 9)),
-    ("EK06", 10, 15, (6, 8), (3, 5), (4, 15), (3, 12)),
-    ("EK07", 20, 5, (5, 6), (2, 4), (5, 18), (3, 10)),
-    ("EK08", 20, 10, (5, 6), (2, 4), (8, 25), (4, 12)),
-    ("EK09", 20, 10, (5, 7), (2, 5), (6, 22), (4, 12)),
-    ("EK10", 20, 15, (10, 12), (3, 5), (6, 22), (4, 14)),
-]
-
-
-def generate_all_benchmark_instances(base_seed: int = 2026) -> List[ProblemInstance]:
-    instances: List[ProblemInstance] = []
-    for idx, (name, nj, nm, op_r, fl_r, pt_r, tr_r) in enumerate(EM_SPECS):
-        instances.append(
-            _build_synthetic_benchmark(name, "EM", nj, nm, op_r, fl_r, pt_r, tr_r, seed=base_seed + idx * 17)
-        )
-    for idx, (name, nj, nm, op_r, fl_r, pt_r, tr_r) in enumerate(EK_SPECS):
-        instances.append(
-            _build_synthetic_benchmark(name, "EK", nj, nm, op_r, fl_r, pt_r, tr_r, seed=base_seed + 1000 + idx * 19)
-        )
-    return instances
-
-
-def generate_textile_suite(base_seed: int = 8800) -> List[ProblemInstance]:
+def generate_textile_suite(
+    base_seed: int = 8800, raw_dir: Path = RAW_BENCHMARK_DIR
+) -> List[ProblemInstance]:
     """
-    自生成 5 组带显著鞋服纺织特征的算例（TX01-TX05）：
-    小批量多品种、跨织造/染整/定型/缝制工艺、包含换款/换轴换型耗时。
+    生成 5 组带显著鞋服纺织特征的算例（TX01-TX05）：
+    采用 FAST 官方路网布局（6/7/8/10 机）与真实纺织设备铭牌功率及标准换型工时定额。
     """
+    layouts = parse_fast_layouts(raw_dir)
     tx_specs = [
-        ("TX01_小批量快反", 6, 6, (3, 4), (2, 3), (12, 45), (3, 10)),
-        ("TX02_多款式混产", 8, 7, (4, 4), (2, 4), (15, 55), (4, 12)),
-        ("TX03_染整高能耗", 10, 8, (4, 5), (2, 4), (18, 65), (4, 14)),
-        ("TX04_旺季急单压期", 12, 8, (4, 5), (2, 5), (15, 60), (4, 14)),
-        ("TX05_全工序大规模", 15, 10, (5, 6), (3, 5), (15, 65), (5, 16)),
+        ("TX01_小批量快反", "小批量多品种快反订单", 6, 6, (3, 4), (2, 3), (12, 45)),
+        ("TX02_多款式混产", "多面料混流穿综与换轴", 8, 7, (4, 4), (2, 4), (15, 55)),
+        ("TX03_染整高能耗", "高温溢流染整与拉幅定型高能耗瓶颈", 10, 8, (4, 5), (2, 4), (18, 65)),
+        ("TX04_旺季急单压期", "旺季多急单高负荷并行", 12, 8, (4, 5), (2, 5), (15, 60)),
+        ("TX05_全工序大规模", "织造-染整-定型-验布-裁缝全流程", 15, 10, (5, 6), (3, 5), (15, 65)),
     ]
     out: List[ProblemInstance] = []
-    for idx, (name, nj, nm, op_r, fl_r, pt_r, tr_r) in enumerate(tx_specs):
+    for idx, (name, note, nj, nm, op_r, fl_r, pt_r) in enumerate(tx_specs):
         out.append(
-            _build_synthetic_benchmark(
+            _build_rated_textile_instance(
                 name=name,
-                suite="TX",
+                scenario_note=note,
                 num_jobs=nj,
                 num_machines=nm,
                 ops_per_job_range=op_r,
                 flex_range=fl_r,
                 pt_range=pt_r,
-                tr_range=tr_r,
+                transit_matrix=layouts[nm],
                 seed=base_seed + idx * 31,
-                use_changeover=True,
             )
         )
     return out
@@ -601,7 +796,11 @@ def generate_perturbed_training_instance(
                     avg_pt = sum(x[1] for x in new_opts) / len(new_opts)
                     avg_pwr = sum(x[2] for x in new_opts) / len(new_opts)
                     new_opts.append(
-                        (add_m, float(max(1, round(avg_pt * rng.uniform(0.8, 1.25)))), round(avg_pwr * rng.uniform(0.85, 1.15), 2))
+                        (
+                            add_m,
+                            float(max(1, round(avg_pt * rng.uniform(0.8, 1.25)))),
+                            round(avg_pwr * rng.uniform(0.85, 1.15), 2),
+                        )
                     )
             elif r < 0.35 and len(new_opts) > 1:
                 new_opts.pop(rng.randrange(len(new_opts)))

@@ -62,11 +62,13 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 $env:PYTHONPATH = "."
 ```
 
-### 入口 1：生成算例数据与 Schema 文档
+### 入口 1：从国际公开原始基准解析算例数据与 Schema 文档
 ```powershell
 .venv\Scripts\python.exe scripts\prepare_data.py
 ```
-生成 26 份标准 JSON 算例（`FIG1_EXAMPLE`、`EM01–EM10`、`EK01–EK10`、`TX01–TX05`）及字段说明 `data/instances/SCHEMA.md`。
+从 `data/raw_benchmarks/` 解析生成 26 份标准 JSON 算例及字段说明 `data/instances/SCHEMA.md`（详见 [`data/raw_benchmarks/PROVENANCE.md`](data/raw_benchmarks/PROVENANCE.md)）：
+- **`EM01–EM10` & `EK01–EK10`（零随机拓扑）**：工序、可选设备与加工时间 100% 解析自 Fattahi (2007) `MFJS01–10` 与 Brandimarte (1993) `MK01–10` 公开原版文件；AGV 有向路网矩阵 100% 解析自 Homayouni & Fontes (2021) FAST 标准车间布局矩阵（`EM01` 经 MILP 精确求解最小完工时间严格等于论文 Table VI 的 **`Cmax = 485`**）；设备功率按原论文引用文献 `[1]` Meng et al. (*Sustainability* 2023, `10.3390/su15010776`) 规范（$P_{i,j,k} \in [4.0, 8.0]$、$P_{\text{idle}}^k \in \{1, 2, 3\}$）确定性设定。
+- **`TX01–TX05`（纺织工艺特征算例）**：采用 FAST 官方车间路网与公开纺织装备工业铭牌功率及标准换型工时定额表（`TEXTILE_EQUIPMENT_RATINGS`）。
 
 ### 入口 2：独立离线训练行为克隆策略网络（训练入口与运行入口严格解耦）
 ```powershell

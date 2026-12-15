@@ -1,7 +1,7 @@
 {
   "name": "EM10",
   "source_suite": "EM",
-  "description": "基于论文 EM 基准规模映射的鞋服纺织节能 FJSP-AGV 算例（标准无换型基准口径）",
+  "description": "国际公开基准 MFJST10 (Fattahi MFJS10) 原版工序/加工时间 + FAST 官方 8 机有向 AGV 路网 + Meng et al. (2023) 标准能耗参数（鞋服纺织语义映射）",
   "use_changeover": false,
   "seed_used": 2179,
   "summary": {
@@ -15,69 +15,69 @@
       "machine_id": 1,
       "name": "M1-喷气织机#1",
       "zone": "织造区",
-      "idle_power": 1.75,
+      "idle_power": 2.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 2,
       "name": "M2-剑杆织机#2",
       "zone": "织造区",
-      "idle_power": 1.87,
+      "idle_power": 2.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 3,
       "name": "M3-高速圆机#3",
       "zone": "织造区",
-      "idle_power": 1.53,
+      "idle_power": 3.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 4,
       "name": "M4-高温溢流染缸#4",
       "zone": "染整区",
-      "idle_power": 2.32,
+      "idle_power": 2.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 5,
       "name": "M5-气流染色机#5",
       "zone": "染整区",
-      "idle_power": 1.99,
+      "idle_power": 3.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 6,
       "name": "M6-拉幅定型机#6",
       "zone": "后整理区",
-      "idle_power": 2.26,
+      "idle_power": 2.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 7,
       "name": "M7-自动验布机#7",
       "zone": "检验区",
-      "idle_power": 1.16,
+      "idle_power": 3.0,
       "changeover_time": 0.0
     },
     {
       "machine_id": 8,
       "name": "M8-智能裁床/缝制线#8",
       "zone": "缝制区",
-      "idle_power": 1.66,
+      "idle_power": 1.0,
       "changeover_time": 0.0
     }
   ],
   "agvs": [
     {
       "agv_id": 1,
-      "name": "AGV1-织染周转车",
+      "name": "AGV1-胚布自动导引车",
       "load_power": 2.0,
       "idle_power": 1.0
     },
     {
       "agv_id": 2,
-      "name": "AGV2-定型缝制车",
+      "name": "AGV2-跨区自动导引车",
       "load_power": 2.0,
       "idle_power": 1.0
     }
@@ -85,101 +85,101 @@
   "transit_matrix": [
     [
       0.0,
-      13.0,
-      15.0,
-      7.0,
-      16.0,
-      17.0,
-      18.0,
-      13.0,
-      13.0
+      6.0,
+      8.0,
+      6.0,
+      8.0,
+      10.0,
+      12.0,
+      10.0,
+      12.0
     ],
     [
-      13.0,
-      0.0,
-      7.0,
-      11.0,
       8.0,
-      9.0,
-      10.0,
-      7.0,
+      0.0,
+      2.0,
+      8.0,
+      2.0,
+      4.0,
+      6.0,
+      4.0,
       6.0
     ],
     [
-      15.0,
-      7.0,
-      0.0,
-      13.0,
-      7.0,
-      8.0,
-      9.0,
-      9.0,
-      7.0
-    ],
-    [
-      7.0,
-      11.0,
-      13.0,
-      0.0,
-      13.0,
-      15.0,
-      16.0,
+      6.0,
       10.0,
-      11.0
-    ],
-    [
-      16.0,
-      8.0,
-      7.0,
-      13.0,
       0.0,
-      6.0,
-      7.0,
-      8.0,
-      9.0
-    ],
-    [
-      17.0,
-      9.0,
-      8.0,
-      15.0,
-      6.0,
-      0.0,
-      6.0,
-      9.0,
-      9.0
-    ],
-    [
-      18.0,
       10.0,
-      9.0,
-      16.0,
-      7.0,
+      8.0,
+      2.0,
+      4.0,
+      6.0,
+      4.0
+    ],
+    [
+      12.0,
+      4.0,
       6.0,
       0.0,
-      11.0,
+      6.0,
+      8.0,
+      10.0,
+      8.0,
       10.0
     ],
     [
-      13.0,
-      7.0,
-      9.0,
       10.0,
-      8.0,
-      9.0,
-      11.0,
+      2.0,
+      4.0,
+      6.0,
       0.0,
+      6.0,
+      8.0,
+      2.0,
       8.0
     ],
     [
-      13.0,
+      8.0,
+      8.0,
+      2.0,
+      8.0,
       6.0,
-      7.0,
-      11.0,
-      9.0,
-      9.0,
+      0.0,
+      6.0,
+      4.0,
+      2.0
+    ],
+    [
+      6.0,
       10.0,
       8.0,
+      10.0,
+      8.0,
+      6.0,
+      0.0,
+      6.0,
+      4.0
+    ],
+    [
+      12.0,
+      4.0,
+      6.0,
+      4.0,
+      2.0,
+      8.0,
+      10.0,
+      0.0,
+      10.0
+    ],
+    [
+      10.0,
+      6.0,
+      4.0,
+      6.0,
+      4.0,
+      2.0,
+      8.0,
+      2.0,
       0.0
     ]
   ],
@@ -189,8 +189,8 @@
       "order_code": "EM10-ORD01",
       "style_code": "COT-TWL-01",
       "fabric_name": "精梳棉斜纹布",
-      "batch_meters": 800,
-      "due_date": 272.6,
+      "batch_meters": 900,
+      "due_date": 751.1,
       "operations": [
         {
           "op_index": 1,
@@ -198,29 +198,19 @@
           "stage_name": "整经准备",
           "options": [
             {
+              "machine_id": 1,
+              "processing_time": 247.0,
+              "processing_power": 7.7
+            },
+            {
               "machine_id": 2,
-              "processing_time": 38.0,
-              "processing_power": 6.37
+              "processing_time": 223.0,
+              "processing_power": 4.4
             },
             {
-              "machine_id": 4,
-              "processing_time": 40.0,
-              "processing_power": 3.4
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 35.0,
-              "processing_power": 6.68
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 33.0,
-              "processing_power": 5.98
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 38.0,
-              "processing_power": 3.49
+              "machine_id": 3,
+              "processing_time": 100.0,
+              "processing_power": 7.6
             }
           ]
         },
@@ -230,29 +220,19 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 107.0,
-              "processing_power": 3.29
+              "machine_id": 2,
+              "processing_time": 130.0,
+              "processing_power": 4.4
             },
             {
-              "machine_id": 3,
-              "processing_time": 106.0,
-              "processing_power": 4.94
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 88.0,
-              "processing_power": 4.65
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 96.0,
-              "processing_power": 3.86
+              "machine_id": 4,
+              "processing_time": 140.0,
+              "processing_power": 6.2
             },
             {
               "machine_id": 7,
-              "processing_time": 102.0,
-              "processing_power": 5.81
+              "processing_time": 123.0,
+              "processing_power": 5.9
             }
           ]
         },
@@ -262,29 +242,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 23.0,
-              "processing_power": 5.35
+              "machine_id": 4,
+              "processing_time": 150.0,
+              "processing_power": 6.5
             },
             {
               "machine_id": 5,
-              "processing_time": 36.0,
-              "processing_power": 3.6
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 22.0,
-              "processing_power": 7.75
+              "processing_time": 160.0,
+              "processing_power": 5.4
             },
             {
               "machine_id": 7,
-              "processing_time": 30.0,
-              "processing_power": 6.07
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 27.0,
-              "processing_power": 5.22
+              "processing_time": 200.0,
+              "processing_power": 4.1
             }
           ]
         },
@@ -294,24 +264,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 55.0,
-              "processing_power": 3.56
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 45.0,
-              "processing_power": 6.51
-            },
-            {
               "machine_id": 7,
-              "processing_time": 55.0,
-              "processing_power": 4.84
+              "processing_time": 210.0,
+              "processing_power": 4.5
             },
             {
               "machine_id": 8,
-              "processing_time": 73.0,
-              "processing_power": 3.08
+              "processing_time": 145.0,
+              "processing_power": 5.3
             }
           ]
         }
@@ -322,8 +282,8 @@
       "order_code": "EM10-ORD02",
       "style_code": "MOD-KNT-01",
       "fabric_name": "弹力莫代尔针织",
-      "batch_meters": 1000,
-      "due_date": 369.8,
+      "batch_meters": 500,
+      "due_date": 624.9,
       "operations": [
         {
           "op_index": 1,
@@ -331,24 +291,14 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 2,
-              "processing_time": 97.0,
-              "processing_power": 3.11
+              "machine_id": 1,
+              "processing_time": 214.0,
+              "processing_power": 8.0
             },
             {
-              "machine_id": 4,
-              "processing_time": 109.0,
-              "processing_power": 3.1
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 115.0,
-              "processing_power": 2.93
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 78.0,
-              "processing_power": 6.82
+              "machine_id": 3,
+              "processing_time": 150.0,
+              "processing_power": 4.3
             }
           ]
         },
@@ -358,29 +308,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 69.0,
-              "processing_power": 6.46
+              "machine_id": 2,
+              "processing_time": 66.0,
+              "processing_power": 4.5
             },
             {
               "machine_id": 3,
-              "processing_time": 115.0,
-              "processing_power": 3.83
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 105.0,
-              "processing_power": 4.65
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 66.0,
-              "processing_power": 4.66
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 106.0,
-              "processing_power": 4.67
+              "processing_time": 87.0,
+              "processing_power": 7.4
             }
           ]
         },
@@ -390,24 +325,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 95.0,
-              "processing_power": 3.4
+              "machine_id": 5,
+              "processing_time": 178.0,
+              "processing_power": 6.7
             },
             {
-              "machine_id": 5,
-              "processing_time": 110.0,
-              "processing_power": 3.44
+              "machine_id": 6,
+              "processing_time": 95.0,
+              "processing_power": 7.4
             },
             {
               "machine_id": 7,
-              "processing_time": 77.0,
-              "processing_power": 3.53
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 114.0,
-              "processing_power": 4.36
+              "processing_time": 150.0,
+              "processing_power": 7.9
             }
           ]
         },
@@ -417,24 +347,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 45.0,
-              "processing_power": 3.63
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 37.0,
-              "processing_power": 3.29
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 34.0,
-              "processing_power": 6.87
+              "machine_id": 5,
+              "processing_time": 120.0,
+              "processing_power": 7.9
             },
             {
               "machine_id": 8,
-              "processing_time": 42.0,
-              "processing_power": 3.2
+              "processing_time": 150.0,
+              "processing_power": 6.6
             }
           ]
         }
@@ -445,8 +365,8 @@
       "order_code": "EM10-ORD03",
       "style_code": "RPET-MSH-01",
       "fabric_name": "再生涤纶速干网眼",
-      "batch_meters": 800,
-      "due_date": 297.2,
+      "batch_meters": 1100,
+      "due_date": 626.4,
       "operations": [
         {
           "op_index": 1,
@@ -454,14 +374,14 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 7,
-              "processing_time": 43.0,
-              "processing_power": 2.61
+              "machine_id": 1,
+              "processing_time": 87.0,
+              "processing_power": 5.1
             },
             {
-              "machine_id": 8,
-              "processing_time": 36.0,
-              "processing_power": 3.38
+              "machine_id": 2,
+              "processing_time": 62.0,
+              "processing_power": 4.6
             }
           ]
         },
@@ -471,14 +391,19 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 6,
-              "processing_time": 29.0,
-              "processing_power": 6.31
+              "machine_id": 3,
+              "processing_time": 180.0,
+              "processing_power": 5.6
             },
             {
-              "machine_id": 8,
-              "processing_time": 24.0,
-              "processing_power": 6.09
+              "machine_id": 4,
+              "processing_time": 105.0,
+              "processing_power": 6.8
+            },
+            {
+              "machine_id": 7,
+              "processing_time": 145.0,
+              "processing_power": 6.0
             }
           ]
         },
@@ -488,14 +413,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 79.0,
-              "processing_power": 6.18
+              "machine_id": 4,
+              "processing_time": 190.0,
+              "processing_power": 6.7
             },
             {
-              "machine_id": 8,
-              "processing_time": 68.0,
-              "processing_power": 4.23
+              "machine_id": 5,
+              "processing_time": 100.0,
+              "processing_power": 5.3
+            },
+            {
+              "machine_id": 6,
+              "processing_time": 153.0,
+              "processing_power": 7.7
             }
           ]
         },
@@ -505,29 +435,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 108.0,
-              "processing_power": 2.53
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 106.0,
-              "processing_power": 4.09
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 81.0,
-              "processing_power": 4.66
-            },
-            {
               "machine_id": 6,
-              "processing_time": 103.0,
-              "processing_power": 5.07
+              "processing_time": 170.0,
+              "processing_power": 5.0
             },
             {
-              "machine_id": 7,
-              "processing_time": 77.0,
-              "processing_power": 6.0
+              "machine_id": 8,
+              "processing_time": 165.0,
+              "processing_power": 4.8
             }
           ]
         }
@@ -538,8 +453,8 @@
       "order_code": "EM10-ORD04",
       "style_code": "POP-DWN-01",
       "fabric_name": "高支防绒府绸",
-      "batch_meters": 1000,
-      "due_date": 336.4,
+      "batch_meters": 700,
+      "due_date": 788.8,
       "operations": [
         {
           "op_index": 1,
@@ -547,19 +462,14 @@
           "stage_name": "整经准备",
           "options": [
             {
+              "machine_id": 1,
+              "processing_time": 87.0,
+              "processing_power": 5.6
+            },
+            {
               "machine_id": 2,
-              "processing_time": 70.0,
-              "processing_power": 3.67
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 83.0,
-              "processing_power": 3.59
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 83.0,
-              "processing_power": 2.9
+              "processing_time": 65.0,
+              "processing_power": 5.7
             }
           ]
         },
@@ -570,23 +480,13 @@
           "options": [
             {
               "machine_id": 3,
-              "processing_time": 77.0,
-              "processing_power": 4.92
+              "processing_time": 250.0,
+              "processing_power": 6.1
             },
             {
               "machine_id": 5,
-              "processing_time": 79.0,
-              "processing_power": 2.77
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 53.0,
-              "processing_power": 3.73
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 81.0,
-              "processing_power": 4.23
+              "processing_time": 173.0,
+              "processing_power": 4.6
             }
           ]
         },
@@ -596,14 +496,14 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 40.0,
-              "processing_power": 4.38
+              "machine_id": 4,
+              "processing_time": 145.0,
+              "processing_power": 4.7
             },
             {
               "machine_id": 6,
-              "processing_time": 46.0,
-              "processing_power": 5.6
+              "processing_time": 136.0,
+              "processing_power": 4.3
             }
           ]
         },
@@ -613,14 +513,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 69.0,
-              "processing_power": 7.58
+              "machine_id": 5,
+              "processing_time": 250.0,
+              "processing_power": 4.9
             },
             {
-              "machine_id": 2,
-              "processing_time": 77.0,
-              "processing_power": 6.49
+              "machine_id": 6,
+              "processing_time": 170.0,
+              "processing_power": 6.9
             }
           ]
         }
@@ -631,8 +531,8 @@
       "order_code": "EM10-ORD05",
       "style_code": "DNM-IND-01",
       "fabric_name": "牛仔靛蓝斜纹",
-      "batch_meters": 500,
-      "due_date": 459.6,
+      "batch_meters": 300,
+      "due_date": 609.0,
       "operations": [
         {
           "op_index": 1,
@@ -640,14 +540,19 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 99.0,
-              "processing_power": 4.76
+              "machine_id": 1,
+              "processing_time": 128.0,
+              "processing_power": 4.4
             },
             {
-              "machine_id": 4,
-              "processing_time": 104.0,
-              "processing_power": 4.76
+              "machine_id": 2,
+              "processing_time": 123.0,
+              "processing_power": 7.4
+            },
+            {
+              "machine_id": 3,
+              "processing_time": 145.0,
+              "processing_power": 7.7
             }
           ]
         },
@@ -657,24 +562,19 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 68.0,
-              "processing_power": 7.88
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 93.0,
-              "processing_power": 3.16
-            },
-            {
               "machine_id": 4,
-              "processing_time": 111.0,
-              "processing_power": 5.23
+              "processing_time": 65.0,
+              "processing_power": 6.2
             },
             {
-              "machine_id": 8,
-              "processing_time": 121.0,
-              "processing_power": 3.96
+              "machine_id": 5,
+              "processing_time": 47.0,
+              "processing_power": 5.6
+            },
+            {
+              "machine_id": 7,
+              "processing_time": 86.0,
+              "processing_power": 4.5
             }
           ]
         },
@@ -684,14 +584,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 5,
+              "machine_id": 2,
               "processing_time": 100.0,
-              "processing_power": 3.7
+              "processing_power": 4.7
+            },
+            {
+              "machine_id": 5,
+              "processing_time": 110.0,
+              "processing_power": 6.7
             },
             {
               "machine_id": 6,
-              "processing_time": 121.0,
-              "processing_power": 3.39
+              "processing_time": 85.0,
+              "processing_power": 4.1
             }
           ]
         },
@@ -701,29 +606,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 51.0,
-              "processing_power": 7.51
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 50.0,
-              "processing_power": 7.42
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 72.0,
-              "processing_power": 3.67
-            },
-            {
               "machine_id": 6,
-              "processing_time": 60.0,
-              "processing_power": 3.92
+              "processing_time": 180.0,
+              "processing_power": 6.3
             },
             {
-              "machine_id": 7,
-              "processing_time": 76.0,
-              "processing_power": 4.36
+              "machine_id": 8,
+              "processing_time": 165.0,
+              "processing_power": 7.7
             }
           ]
         }
@@ -734,8 +624,8 @@
       "order_code": "EM10-ORD06",
       "style_code": "LYO-BLD-01",
       "fabric_name": "莱赛尔天丝混纺",
-      "batch_meters": 1000,
-      "due_date": 245.0,
+      "batch_meters": 900,
+      "due_date": 635.1,
       "operations": [
         {
           "op_index": 1,
@@ -743,29 +633,19 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 39.0,
-              "processing_power": 2.62
+              "machine_id": 2,
+              "processing_time": 145.0,
+              "processing_power": 7.2
             },
             {
               "machine_id": 3,
-              "processing_time": 44.0,
-              "processing_power": 4.89
+              "processing_time": 320.0,
+              "processing_power": 7.6
             },
             {
-              "machine_id": 5,
-              "processing_time": 30.0,
-              "processing_power": 5.88
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 44.0,
-              "processing_power": 5.08
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 29.0,
-              "processing_power": 6.42
+              "machine_id": 4,
+              "processing_time": 154.0,
+              "processing_power": 5.7
             }
           ]
         },
@@ -775,24 +655,19 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 93.0,
-              "processing_power": 3.91
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 69.0,
-              "processing_power": 6.62
+              "machine_id": 3,
+              "processing_time": 123.0,
+              "processing_power": 8.0
             },
             {
               "machine_id": 4,
-              "processing_time": 93.0,
-              "processing_power": 4.81
+              "processing_time": 150.0,
+              "processing_power": 7.4
             },
             {
-              "machine_id": 6,
-              "processing_time": 59.0,
-              "processing_power": 7.14
+              "machine_id": 5,
+              "processing_time": 192.0,
+              "processing_power": 5.4
             }
           ]
         },
@@ -802,29 +677,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 2,
-              "processing_time": 75.0,
-              "processing_power": 3.59
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 96.0,
-              "processing_power": 2.77
-            },
-            {
               "machine_id": 5,
-              "processing_time": 94.0,
-              "processing_power": 2.91
+              "processing_time": 120.0,
+              "processing_power": 7.1
             },
             {
               "machine_id": 6,
-              "processing_time": 58.0,
-              "processing_power": 4.2
+              "processing_time": 240.0,
+              "processing_power": 8.0
             },
             {
-              "machine_id": 8,
-              "processing_time": 82.0,
-              "processing_power": 5.16
+              "machine_id": 7,
+              "processing_time": 180.0,
+              "processing_power": 6.5
             }
           ]
         },
@@ -834,24 +699,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 2,
-              "processing_time": 36.0,
-              "processing_power": 2.28
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 25.0,
-              "processing_power": 3.79
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 34.0,
-              "processing_power": 3.35
+              "machine_id": 4,
+              "processing_time": 120.0,
+              "processing_power": 5.9
             },
             {
               "machine_id": 7,
-              "processing_time": 23.0,
-              "processing_power": 4.82
+              "processing_time": 50.0,
+              "processing_power": 6.7
             }
           ]
         }
@@ -862,8 +717,8 @@
       "order_code": "EM10-ORD07",
       "style_code": "OUT-SHL-01",
       "fabric_name": "户外防风压胶布",
-      "batch_meters": 1200,
-      "due_date": 253.8,
+      "batch_meters": 500,
+      "due_date": 803.3,
       "operations": [
         {
           "op_index": 1,
@@ -872,13 +727,13 @@
           "options": [
             {
               "machine_id": 2,
-              "processing_time": 32.0,
-              "processing_power": 2.98
+              "processing_time": 157.0,
+              "processing_power": 4.8
             },
             {
-              "machine_id": 6,
-              "processing_time": 35.0,
-              "processing_power": 3.49
+              "machine_id": 3,
+              "processing_time": 145.0,
+              "processing_power": 6.8
             }
           ]
         },
@@ -888,19 +743,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 54.0,
-              "processing_power": 3.23
+              "machine_id": 3,
+              "processing_time": 124.0,
+              "processing_power": 4.1
             },
             {
-              "machine_id": 4,
-              "processing_time": 47.0,
-              "processing_power": 5.68
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 51.0,
-              "processing_power": 5.27
+              "machine_id": 5,
+              "processing_time": 168.0,
+              "processing_power": 5.9
             }
           ]
         },
@@ -911,13 +761,18 @@
           "options": [
             {
               "machine_id": 5,
-              "processing_time": 31.0,
-              "processing_power": 5.76
+              "processing_time": 145.0,
+              "processing_power": 7.5
             },
             {
-              "machine_id": 8,
-              "processing_time": 31.0,
-              "processing_power": 5.22
+              "machine_id": 6,
+              "processing_time": 165.0,
+              "processing_power": 7.5
+            },
+            {
+              "machine_id": 7,
+              "processing_time": 178.0,
+              "processing_power": 4.5
             }
           ]
         },
@@ -927,14 +782,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 4,
-              "processing_time": 66.0,
-              "processing_power": 4.19
+              "machine_id": 5,
+              "processing_time": 140.0,
+              "processing_power": 6.9
             },
             {
               "machine_id": 8,
-              "processing_time": 65.0,
-              "processing_power": 2.5
+              "processing_time": 230.0,
+              "processing_power": 6.0
             }
           ]
         }
@@ -945,8 +800,8 @@
       "order_code": "EM10-ORD08",
       "style_code": "CSH-WVN-01",
       "fabric_name": "羊绒混纺呢料",
-      "batch_meters": 1000,
-      "due_date": 242.2,
+      "batch_meters": 1100,
+      "due_date": 1107.8,
       "operations": [
         {
           "op_index": 1,
@@ -955,13 +810,13 @@
           "options": [
             {
               "machine_id": 3,
-              "processing_time": 27.0,
-              "processing_power": 5.85
+              "processing_time": 257.0,
+              "processing_power": 7.3
             },
             {
-              "machine_id": 7,
-              "processing_time": 31.0,
-              "processing_power": 5.06
+              "machine_id": 4,
+              "processing_time": 245.0,
+              "processing_power": 7.6
             }
           ]
         },
@@ -971,19 +826,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 60.0,
-              "processing_power": 5.05
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 44.0,
-              "processing_power": 3.53
-            },
-            {
               "machine_id": 5,
-              "processing_time": 58.0,
-              "processing_power": 3.69
+              "processing_time": 268.0,
+              "processing_power": 6.1
+            },
+            {
+              "machine_id": 6,
+              "processing_time": 224.0,
+              "processing_power": 4.2
             }
           ]
         },
@@ -993,19 +843,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 96.0,
-              "processing_power": 4.81
+              "machine_id": 5,
+              "processing_time": 145.0,
+              "processing_power": 4.5
             },
             {
-              "machine_id": 3,
-              "processing_time": 93.0,
-              "processing_power": 4.7
+              "machine_id": 6,
+              "processing_time": 165.0,
+              "processing_power": 5.4
             },
             {
-              "machine_id": 4,
-              "processing_time": 66.0,
-              "processing_power": 3.3
+              "machine_id": 7,
+              "processing_time": 178.0,
+              "processing_power": 6.9
             }
           ]
         },
@@ -1015,29 +865,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 38.0,
-              "processing_power": 3.25
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 30.0,
-              "processing_power": 5.16
-            },
-            {
-              "machine_id": 5,
-              "processing_time": 33.0,
-              "processing_power": 5.48
-            },
-            {
               "machine_id": 7,
-              "processing_time": 35.0,
-              "processing_power": 5.84
+              "processing_time": 150.0,
+              "processing_power": 7.5
             },
             {
               "machine_id": 8,
-              "processing_time": 38.0,
-              "processing_power": 5.46
+              "processing_time": 150.0,
+              "processing_power": 5.9
             }
           ]
         }
@@ -1048,8 +883,8 @@
       "order_code": "EM10-ORD09",
       "style_code": "COT-TWL-02",
       "fabric_name": "精梳棉斜纹布",
-      "batch_meters": 1200,
-      "due_date": 224.8,
+      "batch_meters": 700,
+      "due_date": 754.0,
       "operations": [
         {
           "op_index": 1,
@@ -1058,23 +893,13 @@
           "options": [
             {
               "machine_id": 2,
-              "processing_time": 30.0,
-              "processing_power": 7.08
+              "processing_time": 150.0,
+              "processing_power": 6.6
             },
             {
-              "machine_id": 5,
-              "processing_time": 33.0,
-              "processing_power": 4.14
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 49.0,
-              "processing_power": 4.25
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 35.0,
-              "processing_power": 6.23
+              "machine_id": 3,
+              "processing_time": 150.0,
+              "processing_power": 6.7
             }
           ]
         },
@@ -1084,29 +909,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 2,
-              "processing_time": 64.0,
-              "processing_power": 4.5
+              "machine_id": 3,
+              "processing_time": 180.0,
+              "processing_power": 4.1
             },
             {
-              "machine_id": 5,
-              "processing_time": 48.0,
-              "processing_power": 4.75
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 75.0,
-              "processing_power": 2.43
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 43.0,
-              "processing_power": 6.08
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 50.0,
-              "processing_power": 5.78
+              "machine_id": 4,
+              "processing_time": 220.0,
+              "processing_power": 5.3
             }
           ]
         },
@@ -1116,29 +926,14 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 40.0,
-              "processing_power": 4.1
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 32.0,
-              "processing_power": 4.15
-            },
-            {
               "machine_id": 5,
-              "processing_time": 34.0,
-              "processing_power": 5.44
+              "processing_time": 40.0,
+              "processing_power": 7.0
             },
             {
-              "machine_id": 6,
-              "processing_time": 35.0,
-              "processing_power": 4.07
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 33.0,
-              "processing_power": 5.5
+              "machine_id": 7,
+              "processing_time": 50.0,
+              "processing_power": 5.9
             }
           ]
         },
@@ -1148,19 +943,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 74.0,
-              "processing_power": 2.64
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 69.0,
-              "processing_power": 3.15
-            },
-            {
               "machine_id": 6,
-              "processing_time": 50.0,
-              "processing_power": 4.28
+              "processing_time": 150.0,
+              "processing_power": 5.7
+            },
+            {
+              "machine_id": 8,
+              "processing_time": 170.0,
+              "processing_power": 5.8
             }
           ]
         }
@@ -1172,7 +962,7 @@
       "style_code": "MOD-KNT-02",
       "fabric_name": "弹力莫代尔针织",
       "batch_meters": 300,
-      "due_date": 291.4,
+      "due_date": 1107.8,
       "operations": [
         {
           "op_index": 1,
@@ -1180,24 +970,14 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 26.0,
-              "processing_power": 6.17
+              "machine_id": 3,
+              "processing_time": 257.0,
+              "processing_power": 5.0
             },
             {
-              "machine_id": 2,
-              "processing_time": 34.0,
-              "processing_power": 4.26
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 34.0,
-              "processing_power": 4.45
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 33.0,
-              "processing_power": 2.65
+              "machine_id": 4,
+              "processing_time": 245.0,
+              "processing_power": 7.7
             }
           ]
         },
@@ -1207,29 +987,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 2,
-              "processing_time": 44.0,
-              "processing_power": 3.01
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 44.0,
-              "processing_power": 2.83
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 31.0,
-              "processing_power": 4.39
-            },
-            {
               "machine_id": 5,
-              "processing_time": 37.0,
-              "processing_power": 5.91
+              "processing_time": 268.0,
+              "processing_power": 7.2
             },
             {
-              "machine_id": 8,
-              "processing_time": 45.0,
-              "processing_power": 5.16
+              "machine_id": 6,
+              "processing_time": 224.0,
+              "processing_power": 6.1
             }
           ]
         },
@@ -1239,24 +1004,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 76.0,
-              "processing_power": 6.33
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 104.0,
-              "processing_power": 2.35
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 96.0,
-              "processing_power": 5.16
+              "machine_id": 5,
+              "processing_time": 145.0,
+              "processing_power": 5.1
             },
             {
               "machine_id": 6,
-              "processing_time": 79.0,
-              "processing_power": 4.23
+              "processing_time": 165.0,
+              "processing_power": 6.3
+            },
+            {
+              "machine_id": 7,
+              "processing_time": 178.0,
+              "processing_power": 6.0
             }
           ]
         },
@@ -1266,19 +1026,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 86.0,
-              "processing_power": 4.51
-            },
-            {
-              "machine_id": 3,
-              "processing_time": 92.0,
-              "processing_power": 4.93
+              "machine_id": 7,
+              "processing_time": 150.0,
+              "processing_power": 5.5
             },
             {
               "machine_id": 8,
-              "processing_time": 68.0,
-              "processing_power": 3.37
+              "processing_time": 150.0,
+              "processing_power": 6.6
             }
           ]
         }
@@ -1289,8 +1044,8 @@
       "order_code": "EM10-ORD11",
       "style_code": "RPET-MSH-02",
       "fabric_name": "再生涤纶速干网眼",
-      "batch_meters": 800,
-      "due_date": 327.7,
+      "batch_meters": 900,
+      "due_date": 754.0,
       "operations": [
         {
           "op_index": 1,
@@ -1299,28 +1054,13 @@
           "options": [
             {
               "machine_id": 2,
-              "processing_time": 67.0,
-              "processing_power": 4.43
+              "processing_time": 150.0,
+              "processing_power": 7.4
             },
             {
-              "machine_id": 4,
-              "processing_time": 84.0,
-              "processing_power": 4.54
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 78.0,
-              "processing_power": 3.52
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 62.0,
-              "processing_power": 3.18
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 54.0,
-              "processing_power": 4.83
+              "machine_id": 3,
+              "processing_time": 150.0,
+              "processing_power": 5.2
             }
           ]
         },
@@ -1330,29 +1070,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 61.0,
-              "processing_power": 7.91
-            },
-            {
               "machine_id": 3,
-              "processing_time": 97.0,
-              "processing_power": 3.32
+              "processing_time": 180.0,
+              "processing_power": 4.8
             },
             {
-              "machine_id": 5,
-              "processing_time": 75.0,
-              "processing_power": 4.39
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 62.0,
-              "processing_power": 7.45
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 98.0,
-              "processing_power": 3.87
+              "machine_id": 4,
+              "processing_time": 220.0,
+              "processing_power": 4.6
             }
           ]
         },
@@ -1362,19 +1087,14 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 6,
-              "processing_time": 37.0,
-              "processing_power": 3.94
+              "machine_id": 5,
+              "processing_time": 40.0,
+              "processing_power": 5.6
             },
             {
               "machine_id": 7,
-              "processing_time": 34.0,
-              "processing_power": 5.85
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 35.0,
-              "processing_power": 5.92
+              "processing_time": 50.0,
+              "processing_power": 6.7
             }
           ]
         },
@@ -1384,14 +1104,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 5,
-              "processing_time": 77.0,
-              "processing_power": 3.84
+              "machine_id": 6,
+              "processing_time": 150.0,
+              "processing_power": 4.1
             },
             {
               "machine_id": 8,
-              "processing_time": 87.0,
-              "processing_power": 6.35
+              "processing_time": 170.0,
+              "processing_power": 7.7
             }
           ]
         }
@@ -1402,8 +1122,8 @@
       "order_code": "EM10-ORD12",
       "style_code": "POP-DWN-02",
       "fabric_name": "高支防绒府绸",
-      "batch_meters": 800,
-      "due_date": 346.6,
+      "batch_meters": 500,
+      "due_date": 1368.8,
       "operations": [
         {
           "op_index": 1,
@@ -1411,19 +1131,14 @@
           "stage_name": "整经准备",
           "options": [
             {
-              "machine_id": 5,
-              "processing_time": 117.0,
-              "processing_power": 3.28
+              "machine_id": 2,
+              "processing_time": 357.0,
+              "processing_power": 6.4
             },
             {
-              "machine_id": 7,
-              "processing_time": 82.0,
-              "processing_power": 4.0
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 108.0,
-              "processing_power": 5.02
+              "machine_id": 3,
+              "processing_time": 345.0,
+              "processing_power": 5.9
             }
           ]
         },
@@ -1433,29 +1148,14 @@
           "stage_name": "穿综织造",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 108.0,
-              "processing_power": 4.86
-            },
-            {
-              "machine_id": 2,
-              "processing_time": 88.0,
-              "processing_power": 3.67
-            },
-            {
               "machine_id": 3,
-              "processing_time": 76.0,
-              "processing_power": 6.71
+              "processing_time": 224.0,
+              "processing_power": 5.9
             },
             {
-              "machine_id": 4,
-              "processing_time": 110.0,
-              "processing_power": 3.3
-            },
-            {
-              "machine_id": 7,
-              "processing_time": 94.0,
-              "processing_power": 3.05
+              "machine_id": 5,
+              "processing_time": 268.0,
+              "processing_power": 7.7
             }
           ]
         },
@@ -1465,29 +1165,19 @@
           "stage_name": "胚布检验",
           "options": [
             {
-              "machine_id": 1,
-              "processing_time": 78.0,
-              "processing_power": 2.74
-            },
-            {
               "machine_id": 5,
-              "processing_time": 79.0,
-              "processing_power": 4.17
+              "processing_time": 145.0,
+              "processing_power": 6.4
             },
             {
               "machine_id": 6,
-              "processing_time": 63.0,
-              "processing_power": 3.19
+              "processing_time": 165.0,
+              "processing_power": 5.6
             },
             {
               "machine_id": 7,
-              "processing_time": 50.0,
-              "processing_power": 7.22
-            },
-            {
-              "machine_id": 8,
-              "processing_time": 63.0,
-              "processing_power": 3.52
+              "processing_time": 178.0,
+              "processing_power": 7.7
             }
           ]
         },
@@ -1497,29 +1187,14 @@
           "stage_name": "高温染整",
           "options": [
             {
-              "machine_id": 3,
-              "processing_time": 31.0,
-              "processing_power": 3.85
-            },
-            {
-              "machine_id": 4,
-              "processing_time": 51.0,
-              "processing_power": 3.22
-            },
-            {
               "machine_id": 5,
-              "processing_time": 42.0,
-              "processing_power": 3.46
-            },
-            {
-              "machine_id": 6,
-              "processing_time": 34.0,
-              "processing_power": 4.37
+              "processing_time": 340.0,
+              "processing_power": 5.6
             },
             {
               "machine_id": 8,
-              "processing_time": 31.0,
-              "processing_power": 6.7
+              "processing_time": 230.0,
+              "processing_power": 6.5
             }
           ]
         }
