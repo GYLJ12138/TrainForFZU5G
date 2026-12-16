@@ -23,3 +23,36 @@ def test_milp_fig1_optimal_pareto():
     for i in range(1, len(front)):
         assert front[i].cmax > front[i - 1].cmax
         assert front[i].tec < front[i - 1].tec
+
+
+def test_authentic_benchmarks_and_rated_textile_suite():
+    from src.models.instance import generate_all_benchmark_instances, generate_textile_suite
+
+    benches = {inst.name: inst for inst in generate_all_benchmark_instances(base_seed=2026)}
+    assert len(benches) == 20
+    # 校验 Fattahi MFJS01 / MFJS10 与 Brandimarte MK01 / MK06 / MK10 原版规模
+    assert (benches["EM01"].num_jobs, benches["EM01"].num_machines, benches["EM01"].total_ops) == (5, 6, 15)
+    assert (benches["EM10"].num_jobs, benches["EM10"].num_machines, benches["EM10"].total_ops) == (12, 8, 48)
+    assert (benches["EK01"].num_jobs, benches["EK01"].num_machines, benches["EK01"].total_ops) == (10, 6, 55)
+    assert (benches["EK06"].num_jobs, benches["EK06"].num_machines, benches["EK06"].total_ops) == (10, 10, 150)
+    assert (benches["EK10"].num_jobs, benches["EK10"].num_machines, benches["EK10"].total_ops) == (20, 15, 240)
+
+    # 校验 FAST 6-Machine 官方非对称有向路网 (LU->M1 = 4, M1->LU = 10)
+    assert benches["EM01"].transit_time(0, 1) == 4.0
+    assert benches["EM01"].transit_time(1, 0) == 10.0
+
+    # 校验 Meng et al. (2023) 机器功率区间规范
+    for inst in benches.values():
+        for m in inst.machines:
+            assert m.idle_power in (1.0, 2.0, 3.0)
+        for op in inst.all_ops:
+            for _, pt, pwr in op.options:
+                assert pt > 0
+                assert 4.0 <= pwr <= 8.0
+
+    tx_list = generate_textile_suite(base_seed=8800)
+    assert len(tx_list) == 5
+    for tx in tx_list:
+        assert tx.use_changeover is True
+        assert all(m.changeover_time > 0 for m in tx.machines)
+

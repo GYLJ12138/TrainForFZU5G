@@ -238,7 +238,15 @@ def main() -> None:
         flush=True,
     )
 
+    canonical_order = (
+        [f"EM{i:02d}" for i in range(1, 11)]
+        + [f"EK{i:02d}" for i in range(1, 11)]
+        + ["TX01_小批量快反", "TX02_多款式混产", "TX03_染整高能耗"]
+    )
+    bc_reports_all: List[Dict[str, Any]] = []
+
     for inst_idx, name in enumerate(inst_names):
+        seed_idx = canonical_order.index(name) if name in canonical_order else inst_idx
         inst_path = inst_dir / f"{name}.json"
         if not inst_path.exists():
             print(f"[WARN] 跳过缺失算例: {inst_path}", flush=True)
@@ -293,7 +301,7 @@ def main() -> None:
                     epochs=ilm_cfg.bc_epochs,
                     lr=ilm_cfg.bc_lr,
                     dropout=bc_dropout,
-                    seed=args.seed + inst_idx,
+                    seed=args.seed + seed_idx,
                 )
                 save_policy_checkpoint(bc_model, rep_obj, ckpt_path)
                 bc_rep = rep_obj.__dict__
@@ -307,7 +315,7 @@ def main() -> None:
             # 2) 构建全部 (algo, run_idx) 并行任务并提交给多进程池
             tasks: List[Dict[str, Any]] = []
             for r in range(n_runs):
-                run_seed = args.seed + inst_idx * 100 + r
+                run_seed = args.seed + seed_idx * 100 + r
                 for a in algo_order:
                     tasks.append(
                         {
@@ -420,6 +428,21 @@ def main() -> None:
                 flush=True,
             )
 
+        if bc_rep:
+            bc_reports_all.append(bc_rep)
+
+        # 刷新叠加最新 MILP 前沿（兼容并行分片先跑完、汇总阶段合入 MILP 结果的场景）
+        milp_file = milp_dir / f"{inst.name}_milp_pareto.json"
+        if milp_file.exists():
+            m_data = json.loads(milp_file.read_text(encoding="utf-8"))
+            opt_pts = [
+                (float(p["cmax"]), float(p["tec"]))
+                for p in m_data.get("pareto_solutions", [])
+                if p.get("status") in ("Optimal", "TimeLimit_Feasible")
+            ]
+            if opt_pts:
+                merged_fronts_for_plot["MILP(精确)"] = opt_pts
+
         # 汇总全局指标表
         for a in algo_order:
             gd_table[a].append(inst_metrics[a]["GD"])
@@ -476,6 +499,11 @@ def main() -> None:
             },
             "solutions": exported_solutions,
         }
+
+    if len(bc_reports_all) >= 2:
+        (ckpt_dir / "bc_training_summary.json").write_text(
+            json.dumps(bc_reports_all, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
     # 全局 RPI 与 ANOVA + 配对 t 检验
     rpi_gd = compute_rpi_table(gd_table)

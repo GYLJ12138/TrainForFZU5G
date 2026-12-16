@@ -1,0 +1,191 @@
+name: Cloud Parallel Full Benchmark (23 Shards x 4-Core)
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Benchmark preset (full or quick)"
+        required: false
+        default: "full"
+      suite:
+        description: "Algorithm suite (paper_full or core)"
+        required: false
+        default: "paper_full"
+  push:
+    branches:
+      - feat/authentic-benchmarks
+    paths:
+      - ".github/workflows/full_benchmark.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: full-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PRESET: ${{ inputs.preset || 'full' }}
+  SUITE: ${{ inputs.suite || 'paper_full' }}
+
+jobs:
+  milp:
+    name: Exact MILP (FIG1 + EM01)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install MILP dependencies
+        run: |
+          pip install --upgrade pip -q
+          pip install numpy "pulp>=2.8.0,<3.0.0" highspy -q
+      - name: Solve exact MILP Pareto front on FIG1_EXAMPLE and EM01
+        run: |
+          export PYTHONPATH="."
+          python scripts/prepare_data.py
+          python -u scripts/run_milp.py --instances FIG1_EXAMPLE EM01 --time-limit 180 --max-points 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: milp-results
+          path: data/outputs/milp/*.json
+          if-no-files-found: error
+
+  shard:
+    name: Benchmark ${{ matrix.item.id }} (${{ matrix.item.instance }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        item:
+          - { id: "em01", instance: "EM01" }
+          - { id: "em02", instance: "EM02" }
+          - { id: "em03", instance: "EM03" }
+          - { id: "em04", instance: "EM04" }
+          - { id: "em05", instance: "EM05" }
+          - { id: "em06", instance: "EM06" }
+          - { id: "em07", instance: "EM07" }
+          - { id: "em08", instance: "EM08" }
+          - { id: "em09", instance: "EM09" }
+          - { id: "em10", instance: "EM10" }
+          - { id: "ek01", instance: "EK01" }
+          - { id: "ek02", instance: "EK02" }
+          - { id: "ek03", instance: "EK03" }
+          - { id: "ek04", instance: "EK04" }
+          - { id: "ek05", instance: "EK05" }
+          - { id: "ek06", instance: "EK06" }
+          - { id: "ek07", instance: "EK07" }
+          - { id: "ek08", instance: "EK08" }
+          - { id: "ek09", instance: "EK09" }
+          - { id: "ek10", instance: "EK10" }
+          - { id: "tx01", instance: "TX01_小批量快反" }
+          - { id: "tx02", instance: "TX02_多款式混产" }
+          - { id: "tx03", instance: "TX03_染整高能耗" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install Chinese fonts & CPU PyTorch stack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-wqy-zenhei >/dev/null
+          rm -rf ~/.cache/matplotlib
+          pip install --upgrade pip -q
+          pip install --index-url https://download.pytorch.org/whl/cpu torch -q
+          pip install -r requirements.txt -q
+      - name: Run 10x6 benchmark shard (${{ matrix.item.instance }})
+        run: |
+          export PYTHONPATH="."
+          python scripts/prepare_data.py
+          python -u scripts/run_benchmark.py \
+            --preset "${PRESET}" \
+            --suite "${SUITE}" \
+            --instances "${{ matrix.item.instance }}" \
+            --workers 4 \
+            --seed 42 \
+            --no-resume
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ckpt-${{ matrix.item.id }}
+          path: data/outputs/checkpoints/*.json
+          if-no-files-found: error
+
+  aggregate:
+    name: Aggregate 23 Shards, Plot 300 DPI Figures & Commit
+    needs: [milp, shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install Chinese fonts & visualization stack
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-wqy-zenhei >/dev/null
+          rm -rf ~/.cache/matplotlib
+          pip install --upgrade pip -q
+          pip install --index-url https://download.pytorch.org/whl/cpu torch -q
+          pip install -r requirements.txt -q
+      - name: Download MILP results
+        uses: actions/download-artifact@v4
+        with:
+          name: milp-results
+          path: data/outputs/milp
+      - name: Download all 23 benchmark checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ckpt-*
+          path: data/outputs/checkpoints
+          merge-multiple: true
+      - name: Aggregate metrics, statistical tests, 300 DPI plots & dashboard JSON
+        run: |
+          export PYTHONPATH="."
+          python scripts/prepare_data.py
+          echo "Downloaded checkpoints:"
+          ls -lh data/outputs/checkpoints/
+          python -u scripts/run_benchmark.py \
+            --preset "${PRESET}" \
+            --suite "${SUITE}" \
+            --workers 4 \
+            --seed 42
+          python -m pytest -v tests/
+          tar -czf "results_${PRESET}_${SUITE}.tar.gz" \
+            data/outputs/benchmark_summary.json \
+            data/outputs/dashboard_data.json \
+            data/outputs/bc_models/bc_training_summary.json \
+            data/outputs/figures \
+            data/outputs/milp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-benchmark-results-bundle
+          path: results_*.tar.gz
+      - name: Commit & push updated figures and benchmark outputs to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            data/instances \
+            data/outputs/benchmark_summary.json \
+            data/outputs/dashboard_data.json \
+            data/outputs/bc_models/bc_training_summary.json \
+            data/outputs/milp \
+            data/outputs/figures
+          if git diff --cached --quiet; then
+            echo "No output changes to commit."
+          else
+            git commit -m "data(benchmark): sync authentic MFJST/MKT 23-instance x 10-run x 6-algo results & 300 DPI figures [skip ci]"
+            git pull --rebase origin "${{ github.ref_name }}"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi

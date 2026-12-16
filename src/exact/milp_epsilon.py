@@ -29,14 +29,18 @@ class MILPSolutionPoint:
     assignments: Dict[str, Any]
 
 
+import os
+
+
 def _get_solver(time_limit_sec: int) -> pulp.LpSolver:
+    n_threads = max(1, os.cpu_count() or 1)
     try:
-        solver = pulp.HiGHS(msg=False, timeLimit=time_limit_sec)
+        solver = pulp.HiGHS(msg=False, timeLimit=time_limit_sec, threads=n_threads)
         if solver.available():
             return solver
     except Exception:
         pass
-    return pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit_sec)
+    return pulp.PULP_CBC_CMD(msg=False, timeLimit=time_limit_sec, threads=n_threads)
 
 
 def solve_milp_single(
@@ -327,9 +331,9 @@ def solve_milp_single(
     if status == "Optimal" and elapsed >= time_limit_sec - 0.15:
         status = "TimeLimit_Feasible"
 
-    if status not in ("Optimal", "Not Solved") or pulp.value(Cmax) is None:
+    if status not in ("Optimal", "TimeLimit_Feasible", "Not Solved") or pulp.value(Cmax) is None:
         return None
-    if status != "Optimal" and pulp.value(TEC_expr) is None:
+    if status not in ("Optimal", "TimeLimit_Feasible") and pulp.value(TEC_expr) is None:
         return None
 
     # 提取决策变量明细
@@ -383,17 +387,27 @@ def solve_epsilon_pareto(
     2. 从右极端出发，令 eps = prev_cmax - 1 自动跳台阶扫描全部精确 Pareto 拐点；
     3. 按 Cmax 升序去重返回。
     """
-    left_pt = solve_milp_single(instance, objective="cmax", time_limit_sec=time_limit_per_solve)
+    left_pt = solve_milp_single(
+        instance, objective="cmax", time_limit_sec=max(60, time_limit_per_solve), tiebreak_eps=0.0
+    )
     if left_pt is None:
         return []
     c_min = left_pt.cmax
+    left_tight = solve_milp_single(
+        instance, objective="tec", cmax_upper=c_min, time_limit_sec=time_limit_per_solve
+    )
 
     right_pt = solve_milp_single(instance, objective="tec", time_limit_sec=time_limit_per_solve)
     if right_pt is None:
-        return [left_pt]
+        return [left_tight or left_pt]
 
     right_pt.epsilon = right_pt.cmax
     points: List[MILPSolutionPoint] = [right_pt]
+    if left_tight is not None:
+        points.append(left_tight)
+    else:
+        left_pt.epsilon = c_min
+        points.append(left_pt)
     cur_eps = right_pt.cmax - 1.0
 
     while cur_eps >= c_min - 1e-6 and len(points) < max_points:

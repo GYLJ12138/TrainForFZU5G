@@ -2,39 +2,438 @@
   {
     "instance_name": "EM01",
     "train_instance_name": "EM01_TRAIN",
-    "num_samples": 512,
+    "num_samples": 1024,
     "input_dim": 45,
     "epochs": 20,
-    "final_loss": 1.747,
-    "train_acc": 0.248,
+    "final_loss": 1.7195,
+    "train_acc": 0.3066,
     "action_counts": {
-      "JBX": 62,
-      "TPX": 88,
-      "MPX": 83,
-      "Swap": 78,
-      "Reassign": 117,
-      "Improve": 84
+      "JBX": 194,
+      "TPX": 160,
+      "MPX": 141,
+      "Swap": 205,
+      "Reassign": 129,
+      "Improve": 195
     },
-    "data_gen_sec": 0.49,
-    "train_sec": 6.05
+    "data_gen_sec": 1.844,
+    "train_sec": 2.106
+  },
+  {
+    "instance_name": "EM02",
+    "train_instance_name": "EM02_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 45,
+    "epochs": 20,
+    "final_loss": 1.6929,
+    "train_acc": 0.3066,
+    "action_counts": {
+      "JBX": 186,
+      "TPX": 181,
+      "MPX": 131,
+      "Swap": 186,
+      "Reassign": 116,
+      "Improve": 224
+    },
+    "data_gen_sec": 0.937,
+    "train_sec": 1.508
+  },
+  {
+    "instance_name": "EM03",
+    "train_instance_name": "EM03_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 54,
+    "epochs": 20,
+    "final_loss": 1.7126,
+    "train_acc": 0.2969,
+    "action_counts": {
+      "JBX": 189,
+      "TPX": 106,
+      "MPX": 142,
+      "Swap": 227,
+      "Reassign": 143,
+      "Improve": 217
+    },
+    "data_gen_sec": 1.142,
+    "train_sec": 1.687
+  },
+  {
+    "instance_name": "EM04",
+    "train_instance_name": "EM04_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 63,
+    "epochs": 20,
+    "final_loss": 1.7055,
+    "train_acc": 0.2861,
+    "action_counts": {
+      "JBX": 178,
+      "TPX": 134,
+      "MPX": 122,
+      "Swap": 226,
+      "Reassign": 112,
+      "Improve": 252
+    },
+    "data_gen_sec": 0.986,
+    "train_sec": 1.863
+  },
+  {
+    "instance_name": "EM05",
+    "train_instance_name": "EM05_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 63,
+    "epochs": 20,
+    "final_loss": 1.691,
+    "train_acc": 0.2656,
+    "action_counts": {
+      "JBX": 185,
+      "TPX": 128,
+      "MPX": 135,
+      "Swap": 223,
+      "Reassign": 126,
+      "Improve": 227
+    },
+    "data_gen_sec": 1.016,
+    "train_sec": 1.464
+  },
+  {
+    "instance_name": "EM06",
+    "train_instance_name": "EM06_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 72,
+    "epochs": 20,
+    "final_loss": 1.6729,
+    "train_acc": 0.2822,
+    "action_counts": {
+      "JBX": 134,
+      "TPX": 88,
+      "MPX": 110,
+      "Swap": 236,
+      "Reassign": 172,
+      "Improve": 284
+    },
+    "data_gen_sec": 1.339,
+    "train_sec": 1.991
+  },
+  {
+    "instance_name": "EM07",
+    "train_instance_name": "EM07_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 96,
+    "epochs": 20,
+    "final_loss": 1.6425,
+    "train_acc": 0.2881,
+    "action_counts": {
+      "JBX": 86,
+      "TPX": 119,
+      "MPX": 89,
+      "Swap": 225,
+      "Reassign": 255,
+      "Improve": 250
+    },
+    "data_gen_sec": 1.329,
+    "train_sec": 2.071
+  },
+  {
+    "instance_name": "EM08",
+    "train_instance_name": "EM08_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 108,
+    "epochs": 20,
+    "final_loss": 1.5966,
+    "train_acc": 0.3223,
+    "action_counts": {
+      "JBX": 67,
+      "TPX": 73,
+      "MPX": 84,
+      "Swap": 251,
+      "Reassign": 287,
+      "Improve": 262
+    },
+    "data_gen_sec": 1.119,
+    "train_sec": 1.636
+  },
+  {
+    "instance_name": "EM09",
+    "train_instance_name": "EM09_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 132,
+    "epochs": 20,
+    "final_loss": 1.5885,
+    "train_acc": 0.2959,
+    "action_counts": {
+      "JBX": 88,
+      "TPX": 70,
+      "MPX": 66,
+      "Swap": 268,
+      "Reassign": 243,
+      "Improve": 289
+    },
+    "data_gen_sec": 1.827,
+    "train_sec": 2.338
+  },
+  {
+    "instance_name": "EM10",
+    "train_instance_name": "EM10_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 144,
+    "epochs": 20,
+    "final_loss": 1.5585,
+    "train_acc": 0.3193,
+    "action_counts": {
+      "JBX": 52,
+      "TPX": 91,
+      "MPX": 90,
+      "Swap": 242,
+      "Reassign": 250,
+      "Improve": 299
+    },
+    "data_gen_sec": 0.991,
+    "train_sec": 1.459
+  },
+  {
+    "instance_name": "EK01",
+    "train_instance_name": "EK01_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 165,
+    "epochs": 20,
+    "final_loss": 1.6023,
+    "train_acc": 0.3721,
+    "action_counts": {
+      "JBX": 68,
+      "TPX": 256,
+      "MPX": 84,
+      "Swap": 337,
+      "Reassign": 94,
+      "Improve": 185
+    },
+    "data_gen_sec": 2.909,
+    "train_sec": 2.274
+  },
+  {
+    "instance_name": "EK02",
+    "train_instance_name": "EK02_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 174,
+    "epochs": 20,
+    "final_loss": 1.5601,
+    "train_acc": 0.4316,
+    "action_counts": {
+      "JBX": 112,
+      "TPX": 246,
+      "MPX": 82,
+      "Swap": 368,
+      "Reassign": 117,
+      "Improve": 99
+    },
+    "data_gen_sec": 1.35,
+    "train_sec": 1.535
+  },
+  {
+    "instance_name": "EK03",
+    "train_instance_name": "EK03_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 450,
+    "epochs": 20,
+    "final_loss": 1.4942,
+    "train_acc": 0.3447,
+    "action_counts": {
+      "JBX": 50,
+      "TPX": 88,
+      "MPX": 84,
+      "Swap": 231,
+      "Reassign": 294,
+      "Improve": 277
+    },
+    "data_gen_sec": 2.814,
+    "train_sec": 1.857
+  },
+  {
+    "instance_name": "EK04",
+    "train_instance_name": "EK04_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 270,
+    "epochs": 20,
+    "final_loss": 1.6329,
+    "train_acc": 0.293,
+    "action_counts": {
+      "JBX": 53,
+      "TPX": 193,
+      "MPX": 79,
+      "Swap": 263,
+      "Reassign": 187,
+      "Improve": 249
+    },
+    "data_gen_sec": 2.592,
+    "train_sec": 2.08
+  },
+  {
+    "instance_name": "EK05",
+    "train_instance_name": "EK05_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 318,
+    "epochs": 20,
+    "final_loss": 1.6076,
+    "train_acc": 0.3066,
+    "action_counts": {
+      "JBX": 39,
+      "TPX": 162,
+      "MPX": 72,
+      "Swap": 265,
+      "Reassign": 266,
+      "Improve": 220
+    },
+    "data_gen_sec": 2.937,
+    "train_sec": 2.101
+  },
+  {
+    "instance_name": "EK06",
+    "train_instance_name": "EK06_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 450,
+    "epochs": 20,
+    "final_loss": 1.5028,
+    "train_acc": 0.3535,
+    "action_counts": {
+      "JBX": 24,
+      "TPX": 125,
+      "MPX": 105,
+      "Swap": 229,
+      "Reassign": 267,
+      "Improve": 274
+    },
+    "data_gen_sec": 3.125,
+    "train_sec": 1.903
+  },
+  {
+    "instance_name": "EK07",
+    "train_instance_name": "EK07_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 300,
+    "epochs": 20,
+    "final_loss": 1.5346,
+    "train_acc": 0.3271,
+    "action_counts": {
+      "JBX": 43,
+      "TPX": 117,
+      "MPX": 44,
+      "Swap": 301,
+      "Reassign": 290,
+      "Improve": 229
+    },
+    "data_gen_sec": 1.988,
+    "train_sec": 1.784
+  },
+  {
+    "instance_name": "EK08",
+    "train_instance_name": "EK08_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 675,
+    "epochs": 20,
+    "final_loss": 1.5323,
+    "train_acc": 0.3105,
+    "action_counts": {
+      "JBX": 35,
+      "TPX": 106,
+      "MPX": 82,
+      "Swap": 217,
+      "Reassign": 318,
+      "Improve": 266
+    },
+    "data_gen_sec": 5.448,
+    "train_sec": 3.972
+  },
+  {
+    "instance_name": "EK09",
+    "train_instance_name": "EK09_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 720,
+    "epochs": 20,
+    "final_loss": 1.4929,
+    "train_acc": 0.3809,
+    "action_counts": {
+      "JBX": 34,
+      "TPX": 96,
+      "MPX": 74,
+      "Swap": 206,
+      "Reassign": 314,
+      "Improve": 300
+    },
+    "data_gen_sec": 5.902,
+    "train_sec": 3.659
+  },
+  {
+    "instance_name": "EK10",
+    "train_instance_name": "EK10_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 720,
+    "epochs": 20,
+    "final_loss": 1.4589,
+    "train_acc": 0.374,
+    "action_counts": {
+      "JBX": 34,
+      "TPX": 126,
+      "MPX": 86,
+      "Swap": 201,
+      "Reassign": 315,
+      "Improve": 262
+    },
+    "data_gen_sec": 3.001,
+    "train_sec": 2.275
   },
   {
     "instance_name": "TX01_小批量快反",
     "train_instance_name": "TX01_小批量快反_TRAIN",
-    "num_samples": 512,
+    "num_samples": 1024,
     "input_dim": 63,
     "epochs": 20,
-    "final_loss": 1.7319,
-    "train_acc": 0.2598,
+    "final_loss": 1.6639,
+    "train_acc": 0.2959,
     "action_counts": {
-      "JBX": 56,
-      "TPX": 67,
-      "MPX": 73,
-      "Swap": 82,
-      "Reassign": 133,
-      "Improve": 101
+      "JBX": 198,
+      "TPX": 114,
+      "MPX": 126,
+      "Swap": 203,
+      "Reassign": 113,
+      "Improve": 270
     },
-    "data_gen_sec": 0.585,
-    "train_sec": 0.929
+    "data_gen_sec": 2.533,
+    "train_sec": 2.202
+  },
+  {
+    "instance_name": "TX02_多款式混产",
+    "train_instance_name": "TX02_多款式混产_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 96,
+    "epochs": 20,
+    "final_loss": 1.5752,
+    "train_acc": 0.3721,
+    "action_counts": {
+      "JBX": 99,
+      "TPX": 101,
+      "MPX": 87,
+      "Swap": 292,
+      "Reassign": 193,
+      "Improve": 252
+    },
+    "data_gen_sec": 1.781,
+    "train_sec": 2.197
+  },
+  {
+    "instance_name": "TX03_染整高能耗",
+    "train_instance_name": "TX03_染整高能耗_TRAIN",
+    "num_samples": 1024,
+    "input_dim": 144,
+    "epochs": 20,
+    "final_loss": 1.5506,
+    "train_acc": 0.3301,
+    "action_counts": {
+      "JBX": 65,
+      "TPX": 63,
+      "MPX": 76,
+      "Swap": 250,
+      "Reassign": 274,
+      "Improve": 296
+    },
+    "data_gen_sec": 2.076,
+    "train_sec": 2.248
   }
 ]

@@ -36,13 +36,14 @@ fi
 source .venv/bin/activate
 pip install --upgrade pip -q
 pip install --index-url https://download.pytorch.org/whl/cpu torch -q
-pip install numpy scipy matplotlib pulp highspy fastapi "uvicorn[standard]" pytest -q
+pip install numpy scipy matplotlib "pulp>=2.8.0,<3.0.0" highspy fastapi "uvicorn[standard]" pytest -q
 
-# 3. 核对数据与跑一遍单元测试
-echo "[3/5] 核对算例数据并运行自动化测试..."
+# 3. 核对数据与跑一遍单元测试 + 小算例精确 MILP 验证
+echo "[3/5] 核对算例数据并运行自动化测试与 EM01 MILP 精确前沿..."
 export PYTHONPATH="."
 python scripts/prepare_data.py
 python -m pytest -v tests/test_fig1_decoder.py tests/test_operators.py tests/test_milp_fig1.py tests/test_parallel_suite.py
+python scripts/run_milp.py --instances FIG1_EXAMPLE EM01 --time-limit 45 --max-points 12
 
 # 4. 启动多核全量论文标准实验（支持断点续跑！）
 echo "[4/5] 开始云端多核全量运行（支持断点续跑，实时写入 cloud_benchmark.log）..."
