@@ -205,19 +205,39 @@ def main() -> None:
         min_budget = 2.0
 
     count_bc_budget = bool(cfg_raw["benchmark"].get("count_bc_time_in_budget", True))
-    bc_dropout = float(cfg_raw["imitation_learning"].get("dropout", 0.0))
+    il_cfg = cfg_raw["imitation_learning"]
+    bc_dropout = float(il_cfg.get("dropout", 0.0))
+    bc_hidden_dims = tuple(int(x) for x in il_cfg.get("hidden_dims", [512, 256, 128, 64]))
+    bc_use_summary = bool(il_cfg.get("use_summary_features", False))
+    bc_soft_targets = bool(il_cfg.get("soft_targets", False))
+    bc_use_layernorm = bool(il_cfg.get("use_layernorm", False))
+    bc_trials_per_op = int(il_cfg.get("trials_per_op", 3))
 
+    ilm_raw = cfg_raw["ilmpea"]
     ilm_cfg = ILMPEAConfig(
         population_size=pop_size,
-        crossover_prob=float(cfg_raw["ilmpea"]["crossover_prob"]),
+        crossover_prob=float(ilm_raw["crossover_prob"]),
         fusion_interval=fusion_int,
         search_interval=search_int,
         search_trials=search_trials,
         expert_samples=expert_samples,
-        bc_epochs=int(cfg_raw["imitation_learning"]["epochs"]),
-        bc_batch_size=int(cfg_raw["imitation_learning"]["batch_size"]),
-        bc_lr=float(cfg_raw["imitation_learning"]["learning_rate"]),
+        bc_epochs=int(il_cfg["epochs"]),
+        bc_batch_size=int(il_cfg["batch_size"]),
+        bc_lr=float(il_cfg["learning_rate"]),
+        use_enhanced_state=bool(ilm_raw.get("use_enhanced_state", False)),
+        use_ranked_switching=bool(ilm_raw.get("use_ranked_switching", False)),
+        switch_patience=int(ilm_raw.get("switch_patience", 3)),
+        prob_temperature=float(ilm_raw.get("prob_temperature", 0.67)),
     )
+
+    # 主进程锁定单线程并预热 PyTorch，消除首算例冷启动抖动
+    try:
+        import torch
+
+        torch.set_num_threads(1)
+        _ = torch.matmul(torch.zeros(4, 4), torch.zeros(4, 4))
+    except Exception:
+        pass
 
     cpu_total = os.cpu_count() or 2
     n_workers = max(1, cpu_total - 1) if args.workers <= 0 else args.workers
@@ -289,28 +309,51 @@ def main() -> None:
                 flush=True,
             )
 
-            # 1) 独立离线行为克隆训练（严格在扰动练习卷上完成，绝不泄漏测试算例！）
+            # 1) 独立离线行为克隆训练（严格在扰动练习卷上完成，校验维度与架构防脏缓存！）
             ckpt_path = ckpt_dir / f"{inst.name}_bc_mlp.pt"
+            expected_dim = 3 * inst.total_ops + (10 if bc_use_summary else 0)
+            bc_rep = None
             if ckpt_path.exists() and not args.retrain_bc:
-                _, bc_rep = load_policy_checkpoint(ckpt_path)
-            else:
+                bc_loaded, rep_chk = load_policy_checkpoint(ckpt_path)
+                if (
+                    int(bc_loaded.input_dim) == expected_dim
+                    and bool(bc_loaded.use_layernorm) == bc_use_layernorm
+                    and bool(rep_chk.get("use_summary_features", False)) == bc_use_summary
+                ):
+                    bc_rep = rep_chk
+                else:
+                    print(
+                        f"  [WARN] 旧权重 {ckpt_path.name} 与当前配置不匹配"
+                        f"（dim={bc_loaded.input_dim}/{expected_dim}, ln={bc_loaded.use_layernorm}/{bc_use_layernorm}），自动重训",
+                        flush=True,
+                    )
+            if bc_rep is None:
                 bc_model, rep_obj = train_policy_network(
                     ref_instance=inst,
                     num_samples=ilm_cfg.expert_samples,
                     batch_size=ilm_cfg.bc_batch_size,
                     epochs=ilm_cfg.bc_epochs,
                     lr=ilm_cfg.bc_lr,
+                    hidden_dims=bc_hidden_dims,
                     dropout=bc_dropout,
                     seed=args.seed + seed_idx,
+                    use_summary_features=bc_use_summary,
+                    soft_targets=bc_soft_targets,
+                    use_layernorm=bc_use_layernorm,
+                    trials_per_op=bc_trials_per_op,
                 )
                 save_policy_checkpoint(bc_model, rep_obj, ckpt_path)
                 bc_rep = rep_obj.__dict__
 
-            bc_overhead = (
-                float(bc_rep.get("data_gen_sec", 0.0)) + float(bc_rep.get("train_sec", 0.0))
-                if count_bc_budget
-                else 0.0
+            bc_t_total = float(bc_rep.get("data_gen_sec", 0.0)) + float(bc_rep.get("train_sec", 0.0))
+            print(
+                f"  BC: loss={bc_rep.get('final_loss', 0):.3f} top1={bc_rep.get('train_acc', 0):.3f} "
+                f"top2={bc_rep.get('top2_acc', 0):.3f} gen={bc_rep.get('data_gen_sec', 0):.2f}s "
+                f"trn={bc_rep.get('train_sec', 0):.2f}s ({bc_t_total / budget_sec * 100:.1f}%)",
+                flush=True,
             )
+
+            bc_overhead = bc_t_total if count_bc_budget else 0.0
 
             # 2) 构建全部 (algo, run_idx) 并行任务并提交给多进程池
             tasks: List[Dict[str, Any]] = []

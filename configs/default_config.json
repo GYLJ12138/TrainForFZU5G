@@ -5,15 +5,23 @@
     "crossover_prob": 0.8,
     "fusion_interval": 100,
     "search_interval": 20,
-    "search_trials": 40
+    "search_trials": 40,
+    "use_enhanced_state": true,
+    "use_ranked_switching": true,
+    "switch_patience": 3,
+    "prob_temperature": 0.67
   },
   "imitation_learning": {
     "expert_samples": 1024,
-    "hidden_dims": [512, 256, 128, 64],
-    "batch_size": 32,
-    "epochs": 20,
-    "learning_rate": 0.0001,
-    "dropout": 0.0
+    "hidden_dims": [128, 64],
+    "batch_size": 128,
+    "epochs": 40,
+    "learning_rate": 0.003,
+    "dropout": 0.0,
+    "use_summary_features": true,
+    "soft_targets": true,
+    "use_layernorm": true,
+    "trials_per_op": 2
   },
   "milp": {
     "time_limit_sec": 600,

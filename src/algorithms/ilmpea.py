@@ -39,6 +39,11 @@ class ILMPEAConfig:
     bc_epochs: int = 20
     bc_batch_size: int = 32
     bc_lr: float = 1e-4
+    # V2 改进开关（默认 False 保持与原版论文复现 100% 兼容）
+    use_enhanced_state: bool = False
+    use_ranked_switching: bool = False
+    switch_patience: int = 3
+    prob_temperature: float = 0.67
 
 
 @dataclass
@@ -205,6 +210,19 @@ def _evolve_knowledge_pop(
     return nsga2_environmental_selection(pop_k + offspring, get_obj=lambda x: x.obj, target_size=n)
 
 
+def _sample_ranked_ops(probs: List[float], temperature: float, rng: random.Random) -> List[int]:
+    """按 Softmax 概率锐化权重（probs^(1/T)）无放回加权排序生成 6 大算子优先级。"""
+    inv_t = 1.0 / max(1e-6, float(temperature))
+    remaining = list(range(len(probs)))
+    weights = [max(1e-9, float(p)) ** inv_t for p in probs]
+    ranked: List[int] = []
+    while remaining:
+        pick_pos = rng.choices(range(len(remaining)), weights=weights, k=1)[0]
+        ranked.append(remaining.pop(pick_pos))
+        weights.pop(pick_pos)
+    return ranked
+
+
 def _cooperative_search(
     instance: ProblemInstance,
     nd_pop: List[Individual],
@@ -214,18 +232,44 @@ def _cooperative_search(
     deadline: float,
     rng: random.Random,
     op_usage: Dict[str, int],
+    *,
+    use_enhanced_state: bool = False,
+    use_ranked_switching: bool = False,
+    switch_patience: int = 3,
+    prob_temperature: float = 0.67,
 ) -> List[Individual]:
     """
     严格对齐论文 Algorithm 3（支持 ILMPEA / MPEA-S / MPEA-VNS 三种算子选择模式）：
     对当前非支配解集两两配对，选定搜索算子并对每个个体连续执行 T 次（论文 T=40），最后合并提取非支配前沿。
+    V2 模式（use_ranked_switching=True）仅在 search_mode == "il" 下启用，绝不改变 vns / random 对照分支。
     """
     if not nd_pop:
         return nd_pop
 
     k = len(nd_pop)
+    cs = [ind.cmax for ind in nd_pop]
+    ts = [ind.tec for ind in nd_pop]
+    front_bounds = (min(cs), max(cs), min(ts), max(ts))
+    archive_objs: List[Tuple[float, float]] = [ind.obj for ind in nd_pop]
+    enhanced_flag = bool(
+        use_enhanced_state
+        or (policy_model is not None and int(policy_model.input_dim) == 3 * instance.total_ops + 10)
+    )
+
     batch_probs: Optional[List[List[float]]] = None
-    if search_mode == "il" and policy_model is not None:
-        state_mat = [encode_state_vector(instance, ind.os_vec, ind.ms_vec, ind.vs_vec) for ind in nd_pop]
+    if search_mode == "il" and policy_model is not None and not use_ranked_switching:
+        state_mat = [
+            encode_state_vector(
+                instance,
+                ind.os_vec,
+                ind.ms_vec,
+                ind.vs_vec,
+                use_summary_features=enhanced_flag,
+                obj=ind.obj,
+                front_bounds=front_bounds,
+            )
+            for ind in nd_pop
+        ]
         batch_probs = policy_model.predict_batch_probs(state_mat).tolist()
 
     pairs: List[Tuple[int, int]] = []
@@ -238,7 +282,26 @@ def _cooperative_search(
         rng.shuffle(pairs)
         pairs = pairs[: min(len(pairs), 24)]
 
+    def _rank_ops(ind: Individual, partner_tuple: Optional[Tuple[List[int], List[int], List[int]]]) -> List[int]:
+        if policy_model is None:
+            order = list(range(len(OPERATOR_NAMES)))
+            rng.shuffle(order)
+            return order
+        st_vec = encode_state_vector(
+            instance,
+            ind.os_vec,
+            ind.ms_vec,
+            ind.vs_vec,
+            use_summary_features=enhanced_flag,
+            obj=ind.obj,
+            front_bounds=front_bounds,
+            partner=partner_tuple,
+        )
+        probs = policy_model.predict_batch_probs([st_vec])[0].tolist()
+        return _sample_ranked_ops(probs, prob_temperature, rng)
+
     generated: List[Individual] = []
+    patience = max(1, int(switch_patience))
     for idx1, idx2 in pairs:
         if time.perf_counter() >= deadline:
             break
@@ -267,6 +330,49 @@ def _cooperative_search(
                         nb_idx = 0
                     else:
                         nb_idx = (nb_idx + 1) % len(OPERATOR_NAMES)
+                continue
+
+            if search_mode == "il" and use_ranked_switching and policy_model is not None:
+                # V2-R1 改进：按 MLP 输出概率无放回加权排序；连续 patience 次无改进顺延切换下一算子
+                # （既优先试探高置信算子，又保证停滞时覆盖全部 6 邻域不饿死交叉算子）；支配改进时刷新优先级。
+                active = cur
+                ranked_ops = _rank_ops(active, b_tuple)
+                rank_pos = 0
+                stag = 0
+                n_ops = len(OPERATOR_NAMES)
+                for _ in range(trials):
+                    if time.perf_counter() >= deadline:
+                        break
+                    op_idx = ranked_ops[rank_pos]
+                    op_usage[OPERATOR_NAMES[op_idx]] += 1
+                    a_tuple = (active.os_vec, active.ms_vec, active.vs_vec)
+                    no, nm, nv = apply_il_operator(op_idx, instance, a_tuple, b_tuple, rng)
+                    sch = decode_three_level(instance, no, nm, nv, record_events=False)
+                    cand = Individual(no, nm, nv, sch.cmax, sch.tec)
+                    generated.append(cand)
+                    c_obj = cand.obj
+                    if dominates(c_obj, active.obj):
+                        active = cand
+                        archive_objs = [ao for ao in archive_objs if not dominates(c_obj, ao)]
+                        archive_objs.append(c_obj)
+                        ranked_ops = _rank_ops(active, b_tuple)
+                        rank_pos = 0
+                        stag = 0
+                    else:
+                        is_new_nd = (not any(dominates(ao, c_obj) for ao in archive_objs)) and (
+                            c_obj not in archive_objs
+                        )
+                        if is_new_nd:
+                            archive_objs = [ao for ao in archive_objs if not dominates(c_obj, ao)]
+                            archive_objs.append(c_obj)
+                            if len(archive_objs) > 120:
+                                archive_objs = archive_objs[-120:]
+                            stag = 0
+                        else:
+                            stag += 1
+                            if stag >= patience:
+                                rank_pos = (rank_pos + 1) % n_ops
+                                stag = 0
                 continue
 
             if search_mode == "il" and batch_probs is not None:
@@ -388,6 +494,10 @@ def run_ilmpea(
                 deadline=deadline,
                 rng=rng,
                 op_usage=op_usage,
+                use_enhanced_state=cfg.use_enhanced_state,
+                use_ranked_switching=cfg.use_ranked_switching,
+                switch_patience=cfg.switch_patience,
+                prob_temperature=cfg.prob_temperature,
             )
             pop_k = nsga2_environmental_selection(
                 pop_k + nd_pop, get_obj=lambda x: x.obj, target_size=cfg.population_size

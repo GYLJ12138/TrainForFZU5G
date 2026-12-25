@@ -710,20 +710,26 @@ def _remap_and_merge_frozen(sol: Dict[str, Any], ctx: BuildContext) -> Dict[str,
     return sol
 
 
-def _try_load_matching_bc_model(instance: ProblemInstance) -> Tuple[Optional[Any], float]:
+def _try_load_matching_bc_model(instance: ProblemInstance) -> Tuple[Optional[Any], float, bool]:
     if not BC_MODELS_DIR.exists():
-        return None, 0.0
+        return None, 0.0, False
     preset = instance.name.split("_")[0]
-    for path in (BC_MODELS_DIR / f"{preset}_bc.pt", BC_MODELS_DIR / f"{instance.name}_bc.pt"):
+    for path in (
+        BC_MODELS_DIR / f"{instance.name}_bc_mlp.pt",
+        BC_MODELS_DIR / f"{preset}_bc.pt",
+        BC_MODELS_DIR / f"{instance.name}_bc.pt",
+    ):
         if path.exists():
             try:
                 model, report = load_policy_checkpoint(path)
-                if int(model.input_dim) == 3 * instance.total_ops:
+                is_v2 = bool(report.get("use_summary_features", False))
+                expected_dim = 3 * instance.total_ops + (10 if is_v2 else 0)
+                if int(model.input_dim) == expected_dim:
                     bc_t = float(report.get("data_gen_sec", 0.0)) + float(report.get("train_sec", 0.0))
-                    return model, bc_t
+                    return model, bc_t, is_v2
             except Exception:
                 continue
-    return None, 0.0
+    return None, 0.0, False
 
 
 def run_live_schedule(
@@ -764,7 +770,12 @@ def run_live_schedule(
         )
 
         if algo == "ILMPEA":
-            policy, bc_t = _try_load_matching_bc_model(inst)
+            policy, bc_t, is_v2 = _try_load_matching_bc_model(inst)
+            if is_v2:
+                ilmpea_cfg.use_enhanced_state = True
+                ilmpea_cfg.use_ranked_switching = True
+                ilmpea_cfg.switch_patience = 3
+                ilmpea_cfg.prob_temperature = 0.67
             res = run_ilmpea(
                 inst,
                 time_budget_sec=budget,
