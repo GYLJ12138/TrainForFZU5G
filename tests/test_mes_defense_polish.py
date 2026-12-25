@@ -40,12 +40,20 @@ def test_real_reporting_time_and_yield_summary_and_logs(isolated_db: Path) -> No
     assert "预计全部了机" in joined
 
     tasks = server.mes_list_dispatch(task_type="MACHINE")["tasks"]
-    t1 = tasks[0]
-    # 使用与计划时刻明显不同的显式报工时刻验证不会照抄 planned_start/planned_end
+    t1, t2 = tasks[0], tasks[1]
+    # 使用与计划时刻明显不同的显式报工时刻验证不会照抄 planned_start/planned_end，并校验班次与操作工落库
     res_start = server.mes_dispatch_action(
-        t1["task_id"], server.DispatchActionReq(action="start", actual_time=125.5)
+        t1["task_id"],
+        server.DispatchActionReq(
+            action="start",
+            actual_time=125.5,
+            shift_name="早班",
+            operator_name="张伟(W01)",
+        ),
     )
     assert res_start["task"]["actual_start"] == 125.5
+    assert res_start["task"]["shift_name"] == "早班"
+    assert res_start["task"]["operator_name"] == "张伟(W01)"
 
     res_done = server.mes_dispatch_action(
         t1["task_id"],
@@ -56,10 +64,29 @@ def test_real_reporting_time_and_yield_summary_and_logs(isolated_db: Path) -> No
             good_meters=576,
             defect_meters=24,
             defect_reason="断经",
+            shift_name="早班",
+            operator_name="张伟(W01)",
         ),
     )
     assert res_done["task"]["actual_start"] == 125.5
     assert res_done["task"]["actual_end"] == 168.0
+
+    # 标准异常代码上报 + overview 实时状态映射回显甘特图
+    res_abn = server.mes_dispatch_action(
+        t2["task_id"],
+        server.DispatchActionReq(
+            action="report_delay",
+            abnormal_code="断经/断纬",
+            note="3号经轴断头",
+            shift_name="早班",
+            operator_name="张伟(W01)",
+        ),
+    )
+    assert res_abn["task"]["abnormal_code"] == "断经/断纬"
+    ov = server.mes_overview()
+    smap = ov["dispatch_status_map"]
+    assert smap[f"{t1['order_code']}#{t1['op_index']}"]["status"] == "DONE"
+    assert smap[f"{t2['order_code']}#{t2['op_index']}"]["abnormal_code"] == "断经/断纬"
 
     # 校验良率与疵点汇总
     y = server.mes_yield_report()

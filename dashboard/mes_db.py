@@ -235,6 +235,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "dispatch_tasks", "good_meters", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "dispatch_tasks", "defect_meters", "REAL NOT NULL DEFAULT 0.0")
     _ensure_column(conn, "dispatch_tasks", "defect_reason", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "dispatch_tasks", "shift_name", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "dispatch_tasks", "operator_name", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(conn, "dispatch_tasks", "abnormal_code", "TEXT NOT NULL DEFAULT ''")
 
 
 def add_log(
@@ -1374,6 +1377,9 @@ def execute_dispatch_action(
     defect_meters: Optional[float] = None,
     defect_reason: str = "",
     actual_time: Optional[float] = None,
+    shift_name: str = "",
+    operator_name: str = "",
+    abnormal_code: str = "",
     db_path: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
     action = action.lower().strip()
@@ -1392,6 +1398,10 @@ def execute_dispatch_action(
             if actual_time is not None
             else _current_shift_minutes(shift_start_h)
         )
+        eff_shift = str(shift_name or "").strip() or str(t.get("shift_name") or "")
+        eff_operator = str(operator_name or "").strip() or str(t.get("operator_name") or "")
+        who_tag = " · ".join(x for x in (eff_shift, eff_operator) if x)
+        who_suffix = f"（{who_tag}）" if who_tag else ""
 
         if action == "start":
             if t["status"] == "DONE":
@@ -1409,15 +1419,20 @@ def execute_dispatch_action(
                     )
             actual_start = now_shift_min if t["actual_start"] is None else float(t["actual_start"])
             conn.execute(
-                "UPDATE dispatch_tasks SET status='RUNNING', locked=1, actual_start=?, operator_note=? WHERE task_id=?",
-                (actual_start, note or t["operator_note"], task_id),
+                """
+                UPDATE dispatch_tasks
+                SET status='RUNNING', locked=1, actual_start=?, shift_name=?, operator_name=?, operator_note=?
+                WHERE task_id=?
+                """,
+                (actual_start, eff_shift, eff_operator, note or t["operator_note"], task_id),
             )
             if t["task_type"] == "MACHINE" and t["order_id"]:
                 conn.execute("UPDATE orders SET status='IN_PROGRESS' WHERE id=? AND status!='COMPLETED'", (t["order_id"],))
             add_log(
                 "SHOPFLOOR",
                 "INFO",
-                f"开工报工：{t['resource_name']} 执行 {t['order_code']} 工序{t['op_index']}({t['stage_name']})（实报 {_min_to_clock_str(actual_start, shift_start_h)}）",
+                f"开工报工：{t['resource_name']} 执行 {t['order_code']} 工序{t['op_index']}({t['stage_name']})"
+                f"{who_suffix}（实报 {_min_to_clock_str(actual_start, shift_start_h)}）",
                 conn=conn,
             )
 
@@ -1476,10 +1491,14 @@ def execute_dispatch_action(
                 """
                 UPDATE dispatch_tasks
                 SET status='DONE', locked=1, actual_start=?, actual_end=?,
-                    actual_meters=?, good_meters=?, defect_meters=?, defect_reason=?, operator_note=?
+                    actual_meters=?, good_meters=?, defect_meters=?, defect_reason=?,
+                    shift_name=?, operator_name=?, operator_note=?
                 WHERE task_id=?
                 """,
-                (actual_start, actual_end, a_m, g_m, d_m, d_reason, note or t["operator_note"], task_id),
+                (
+                    actual_start, actual_end, a_m, g_m, d_m, d_reason,
+                    eff_shift, eff_operator, note or t["operator_note"], task_id,
+                ),
             )
             if t["task_type"] == "MACHINE" and t["order_id"]:
                 rem = conn.execute(
@@ -1493,7 +1512,7 @@ def execute_dispatch_action(
             add_log(
                 "SHOPFLOOR",
                 "INFO",
-                f"完工报工：{t['resource_name']} 完成 {t['order_code']} 工序{t['op_index']}"
+                f"完工报工：{t['resource_name']} 完成 {t['order_code']} 工序{t['op_index']}{who_suffix}"
                 f"（实产 {a_m:.0f}m，良品 {g_m:.0f}m，疵品 {d_m:.0f}m{reason_str}）",
                 conn=conn,
             )
@@ -1504,12 +1523,22 @@ def execute_dispatch_action(
             add_log("SHOPFLOOR", "INFO", f"派工单 #{task_id}（{t['order_code']}-OP{t['op_index']}）已{'锁定' if new_lock else '解锁'}", conn=conn)
 
         elif action == "report_delay":
-            msg = note.strip() or "现场上报异常/延期"
+            code = str(abnormal_code or "").strip() or "现场异常"
+            msg = note.strip() or code
             conn.execute(
-                "UPDATE dispatch_tasks SET status='DELAYED', operator_note=? WHERE task_id=?",
-                (msg, task_id),
+                """
+                UPDATE dispatch_tasks
+                SET status='DELAYED', abnormal_code=?, shift_name=?, operator_name=?, operator_note=?
+                WHERE task_id=?
+                """,
+                (code, eff_shift, eff_operator, msg, task_id),
             )
-            add_log("SHOPFLOOR", "WARN", f"延期预警：{t['resource_name']} / {t['order_code']}-OP{t['op_index']} — {msg}", conn=conn)
+            add_log(
+                "SHOPFLOOR",
+                "WARN",
+                f"异常上报[{code}]：{t['resource_name']} / {t['order_code']}-OP{t['op_index']}{who_suffix} — {msg}",
+                conn=conn,
+            )
 
         conn.commit()
         updated = dict(conn.execute("SELECT * FROM dispatch_tasks WHERE task_id=?", (task_id,)).fetchone())

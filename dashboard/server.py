@@ -151,6 +151,9 @@ class DispatchActionReq(BaseModel):
     defect_meters: Optional[float] = None
     defect_reason: str = ""
     actual_time: Optional[float] = None
+    shift_name: str = ""
+    operator_name: str = ""
+    abnormal_code: str = ""
 
 
 class ReassignOpReq(BaseModel):
@@ -297,6 +300,18 @@ def mes_overview() -> Dict[str, Any]:
         "algorithms": solver_adapter.AVAILABLE_ALGORITHMS,
         "recent_logs": mes_db.list_logs(limit=20),
         "yield_summary": mes_db.get_yield_summary(),
+        "dispatch_status_map": {
+            f"{t['order_code']}#{t['op_index']}": {
+                "status": t["status"],
+                "locked": t["locked"],
+                "actual_start": t["actual_start"],
+                "actual_end": t["actual_end"],
+                "shift_name": t.get("shift_name", ""),
+                "operator_name": t.get("operator_name", ""),
+                "abnormal_code": t.get("abnormal_code", ""),
+            }
+            for t in m_tasks
+        },
         "solving": _ACTIVE_SOLVE_RUN_ID is not None,
         "active_solve_run_id": _ACTIVE_SOLVE_RUN_ID,
     }
@@ -610,6 +625,9 @@ def mes_dispatch_action(task_id: int, req: DispatchActionReq) -> Dict[str, Any]:
             defect_meters=req.defect_meters,
             defect_reason=req.defect_reason,
             actual_time=req.actual_time,
+            shift_name=req.shift_name,
+            operator_name=req.operator_name,
+            abnormal_code=req.abnormal_code,
         )
         return {"task": task, "alerts": mes_db.get_pending_alerts()}
     except ValueError as exc:
@@ -674,6 +692,7 @@ def mes_export_dispatch_csv() -> Response:
             "工序/搬运内容", "资源ID", "资源名称", "起点", "终点", "运段类型",
             "计划开工", "计划完工", "实际开工", "实际完工",
             "实际产量(米)", "良品(米)", "疵品(米)", "疵品原因",
+            "班次", "操作工", "异常代码",
             "加工能耗", "关键路径", "是否锁定", "执行状态", "现场备注",
         ]
     )
@@ -684,6 +703,7 @@ def mes_export_dispatch_csv() -> Response:
                 t["stage_name"], t["resource_id"], t["resource_name"], t["from_loc"], t["to_loc"], t["leg_type"],
                 t["planned_start"], t["planned_end"], t["actual_start"] or "", t["actual_end"] or "",
                 t.get("actual_meters", 0.0), t.get("good_meters", 0.0), t.get("defect_meters", 0.0), t.get("defect_reason", ""),
+                t.get("shift_name", ""), t.get("operator_name", ""), t.get("abnormal_code", ""),
                 t["processing_energy"], "是" if t["is_critical"] else "否",
                 "是" if t["locked"] else "否", t["status"], t["operator_note"],
             ]

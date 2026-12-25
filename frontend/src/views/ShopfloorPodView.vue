@@ -26,12 +26,35 @@
       </div>
 
       <div class="sap-toolbar-group">
+        <el-select v-model="shiftName" size="small" style="width: 82px;" @change="saveOperatorCtx">
+          <el-option v-for="s in SHIFT_OPTIONS" :key="s" :label="s" :value="s" />
+        </el-select>
+        <el-select
+          v-model="operatorName"
+          size="small"
+          filterable
+          allow-create
+          style="width: 122px;"
+          placeholder="操作工"
+          @change="saveOperatorCtx"
+        >
+          <el-option v-for="op in OPERATOR_PRESETS" :key="op" :label="op" :value="op" />
+        </el-select>
+        <el-input
+          v-model="scanInput"
+          size="small"
+          clearable
+          placeholder="扫码流转卡 / 输单号回车"
+          style="width: 185px;"
+          @keyup.enter="handleScanLocate"
+        />
+        <div class="sap-vrule"></div>
         <el-checkbox
           :model-value="store.touchMode"
           size="small"
           @change="setTouchMode"
         >
-          平板触控模式
+          触控模式
         </el-checkbox>
         <div v-if="selectedMachine" class="sap-vrule"></div>
         <el-button
@@ -71,6 +94,12 @@
           </div>
           <div class="pod-card-meta">
             款号 {{ currentTask.style_code || '-' }} · 计划 {{ minToClock(currentTask.planned_start) }} ~ {{ minToClock(currentTask.planned_end) }}
+            <template v-if="currentTask.actual_start !== null && currentTask.actual_start !== undefined">
+              · 实报开工 {{ minToClock(currentTask.actual_start) }}
+              <span :class="['pod-dev-badge', deviationMeta(currentTask).cls]">
+                {{ deviationMeta(currentTask).text }}
+              </span>
+            </template>
           </div>
           <div class="pod-action-row">
             <el-button
@@ -104,7 +133,7 @@
               v-if="currentTask.status !== 'DONE' && currentTask.status !== 'BLOCKED'"
               :icon="Warning"
               class="pod-main-btn pod-warn-btn"
-              @click="doAction(currentTask, 'report_delay')"
+              @click="openAbnormalDialog(currentTask)"
             >
               上报异常
             </el-button>
@@ -190,10 +219,23 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="计划时段" width="120" align="center">
+          <el-table-column label="计划时段" width="115" align="center">
             <template #default="{ row }">{{ minToClock(row.planned_start) }} ~ {{ minToClock(row.planned_end) }}</template>
           </el-table-column>
-          <el-table-column v-if="taskType === 'MACHINE'" label="实产 / 良率" width="135" align="right">
+          <el-table-column v-if="taskType === 'MACHINE'" label="实报 / 偏差" width="150" align="center">
+            <template #default="{ row }">
+              <template v-if="row.actual_start !== null && row.actual_start !== undefined">
+                <span>
+                  {{ minToClock(row.actual_start) }}{{ row.actual_end !== null && row.actual_end !== undefined ? `~${minToClock(row.actual_end)}` : ' 开工' }}
+                </span>
+                <span :class="['pod-dev-badge', deviationMeta(row).cls]" style="margin-left: 4px;">
+                  {{ deviationMeta(row).text }}
+                </span>
+              </template>
+              <span v-else class="sap-meta-text">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="taskType === 'MACHINE'" label="实产 / 良率" width="130" align="right">
             <template #default="{ row }">
               <template v-if="row.status === 'DONE' && Number(row.actual_meters || 0) > 0">
                 <span>{{ Number(row.good_meters || 0).toFixed(0) }}/{{ Number(row.actual_meters || 0).toFixed(0) }}m</span>
@@ -208,6 +250,14 @@
               <span v-else class="sap-meta-text">-</span>
             </template>
           </el-table-column>
+          <el-table-column v-if="taskType === 'MACHINE'" label="班次 / 操作工" width="128" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span v-if="row.shift_name || row.operator_name">
+                {{ [row.shift_name, row.operator_name].filter(Boolean).join(' · ') }}
+              </span>
+              <span v-else class="sap-meta-text">-</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="84" align="center">
             <template #default="{ row }">
               <el-tag :type="statusTagMeta(row.status).type" size="small" effect="plain">
@@ -215,14 +265,21 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="operator_note" label="备注" min-width="110" show-overflow-tooltip />
+          <el-table-column label="异常 / 备注" min-width="120" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-tag v-if="row.abnormal_code" type="warning" size="small" effect="plain" style="margin-right: 4px;">
+                {{ row.abnormal_code }}
+              </el-tag>
+              <span>{{ row.operator_note || '' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="235" align="center" fixed="right">
             <template #default="{ row }">
               <el-button v-if="row.status === 'PENDING' || row.status === 'DELAYED'" type="primary" link size="small" @click="doAction(row, 'start')">开工</el-button>
               <el-button v-if="row.status === 'RUNNING'" type="success" link size="small" @click="openCompleteDialog(row)">完工</el-button>
               <el-button v-if="row.task_type === 'MACHINE' && row.order_id" type="primary" link size="small" @click="openTraveler(row.order_id)">流转卡</el-button>
               <el-button v-if="row.status !== 'DONE'" type="info" link size="small" @click="doAction(row, 'toggle_lock')">{{ row.locked ? '解锁' : '锁定' }}</el-button>
-              <el-button v-if="row.status !== 'DONE' && row.status !== 'BLOCKED'" type="warning" link size="small" @click="doAction(row, 'report_delay')">报异常</el-button>
+              <el-button v-if="row.status !== 'DONE' && row.status !== 'BLOCKED'" type="warning" link size="small" @click="openAbnormalDialog(row)">报异常</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -303,13 +360,50 @@
       </template>
     </el-dialog>
 
+    <!-- 标准车间异常上报弹窗 -->
+    <el-dialog
+      v-model="abnormalOpen"
+      title="现场异常 / 停台原因上报"
+      width="440px"
+      :close-on-click-modal="false"
+    >
+      <div v-if="abnormalTask" class="sap-meta-text" style="margin-bottom: 10px;">
+        {{ abnormalTask.resource_name }} · <strong>{{ abnormalTask.order_code }}</strong> OP{{ abnormalTask.op_index }}（{{ shiftName }} · {{ operatorName }}）
+      </div>
+      <el-form label-position="top" size="small">
+        <el-form-item label="标准异常代码">
+          <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <el-button
+              v-for="code in ABNORMAL_CODES"
+              :key="code"
+              size="small"
+              :type="abnormalForm.code === code ? 'warning' : 'default'"
+              :plain="abnormalForm.code !== code"
+              @click="abnormalForm.code = code"
+            >
+              {{ code }}
+            </el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="补充说明（可选）">
+          <el-input v-model="abnormalForm.note" placeholder="如：3号经轴断头，机修已到场" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button size="small" @click="abnormalOpen = false">取消</el-button>
+        <el-button size="small" type="warning" :loading="submittingAbnormal" @click="submitAbnormal">
+          确认上报
+        </el-button>
+      </template>
+    </el-dialog>
+
     <TravelerCardDialog v-model="travelerOpen" :order-id="travelerOrderId" />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import {
   CircleCheckFilled,
   Printer,
@@ -330,6 +424,48 @@ import MesIcon from '../components/MesIcon.vue'
 import TravelerCardDialog from '../components/TravelerCardDialog.vue'
 
 const DEFECT_REASONS = ['断经', '纬档', '色差', '污渍', '接头不良', '其他']
+const SHIFT_OPTIONS = ['早班', '中班', '晚班']
+const OPERATOR_PRESETS = ['张伟(W01)', '李娜(W02)', '王强(W03)', '赵敏(W04)']
+const ABNORMAL_CODES = ['断经/断纬', '设备电气故障', '待料/缺纱', '工艺调试', '换品种停台', '其他异常']
+
+function defaultShiftByHour() {
+  const h = new Date().getHours()
+  if (h >= 8 && h < 16) return '早班'
+  if (h >= 16) return '中班'
+  return '晚班'
+}
+
+const shiftName = ref(
+  (typeof window !== 'undefined' && window.localStorage.getItem('mes_shift_name')) || defaultShiftByHour()
+)
+const operatorName = ref(
+  (typeof window !== 'undefined' && window.localStorage.getItem('mes_operator_name')) || OPERATOR_PRESETS[0]
+)
+const scanInput = ref('')
+
+function saveOperatorCtx() {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem('mes_shift_name', shiftName.value || '')
+  window.localStorage.setItem('mes_operator_name', operatorName.value || '')
+}
+
+function deviationMeta(row) {
+  const hasEnd = row.actual_end !== null && row.actual_end !== undefined
+  const refActual = hasEnd ? Number(row.actual_end) : Number(row.actual_start)
+  const refPlan = hasEnd ? Number(row.planned_end) : Number(row.planned_start)
+  const diff = Math.round(refActual - refPlan)
+  if (Math.abs(diff) <= 5) return { text: '准时', cls: 'is-ok' }
+  if (diff > 5) return { text: `晚+${diff}分`, cls: 'is-late' }
+  return { text: `早${diff}分`, cls: 'is-early' }
+}
+
+const abnormalOpen = ref(false)
+const abnormalTask = ref(null)
+const submittingAbnormal = ref(false)
+const abnormalForm = reactive({
+  code: ABNORMAL_CODES[0],
+  note: '',
+})
 
 const loading = ref(false)
 const machines = ref([])
@@ -421,6 +557,8 @@ async function submitComplete() {
       good_meters: completeForm.good_meters,
       defect_meters: completeForm.defect_meters,
       defect_reason: completeForm.defect_reason,
+      shift_name: shiftName.value,
+      operator_name: operatorName.value,
       note: completeForm.note,
     })
     ElMessage.success('完工报工与质量数据已保存')
@@ -491,20 +629,67 @@ async function handleToggleFault(m) {
   }
 }
 
-async function doAction(row, action) {
-  let note = ''
-  if (action === 'report_delay') {
-    try {
-      const { value } = await ElMessageBox.prompt('输入异常原因', '上报异常', {
-        inputValue: '原料未到，预计延误 20 分钟',
-      })
-      note = value || '现场上报异常'
-    } catch {
+function openAbnormalDialog(row) {
+  abnormalTask.value = row
+  abnormalForm.code = row.abnormal_code || ABNORMAL_CODES[0]
+  abnormalForm.note = ''
+  abnormalOpen.value = true
+}
+
+async function submitAbnormal() {
+  if (!abnormalTask.value) return
+  submittingAbnormal.value = true
+  try {
+    await api.dispatchAction(abnormalTask.value.task_id, 'report_delay', {
+      abnormal_code: abnormalForm.code,
+      note: abnormalForm.note || abnormalForm.code,
+      shift_name: shiftName.value,
+      operator_name: operatorName.value,
+    })
+    ElMessage.warning(`已上报异常：${abnormalForm.code}`)
+    abnormalOpen.value = false
+    await Promise.all([fetchTasks(), refreshOverview()])
+    bumpDataVersion()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    submittingAbnormal.value = false
+  }
+}
+
+async function handleScanLocate() {
+  const raw = scanInput.value.trim()
+  if (!raw) return
+  let code = raw
+  const match = raw.match(/ORD:([^|\s]+)/i)
+  if (match && match[1]) code = match[1].trim()
+  try {
+    const res = await api.listDispatch({ task_type: 'MACHINE', order_code: code })
+    const list = res.tasks || []
+    if (!list.length) {
+      ElMessage.warning(`未找到工单「${code}」对应的机台派工单`)
       return
     }
+    const target = list.find((t) => t.status === 'RUNNING')
+      || list.find((t) => t.status !== 'DONE')
+      || list[0]
+    taskType.value = 'MACHINE'
+    selectedMachineId.value = Number(target.resource_id)
+    orderSearch.value = target.order_code
+    scanInput.value = ''
+    await fetchTasks()
+    ElMessage.success(`已扫码定位至 ${target.resource_name} · ${target.order_code} OP${target.op_index}`)
+  } catch (e) {
+    ElMessage.error(e.message)
   }
+}
+
+async function doAction(row, action) {
   try {
-    await api.dispatchAction(row.task_id, action, { note })
+    await api.dispatchAction(row.task_id, action, {
+      shift_name: shiftName.value,
+      operator_name: operatorName.value,
+    })
     ElMessage.success('报工已保存')
     await Promise.all([fetchTasks(), refreshOverview()])
     bumpDataVersion()

@@ -60,6 +60,8 @@
       <div class="gantt-legend">
         <span><i class="lg-box" style="background:#fff;border:1.5px solid #aa0808;"></i>关键路径</span>
         <span><i class="lg-box lg-changeover"></i>换型</span>
+        <span><i class="lg-box" style="background:#0070f2;border:1.5px solid #004098;"></i>生产中</span>
+        <span><i class="lg-box" style="background:#256f3a;border:1px solid #164a24;"></i>已完工</span>
         <span><i class="lg-box" style="background:#6c7a89;border:1px dashed #1d2d3e;"></i>锁定</span>
         <span><i class="lg-box" style="background:#fefbf2;border:1px solid #d9e0e6;"></i>峰电</span>
         <span><i class="lg-box" style="background:#fdf4f4;border:1px solid #d9e0e6;"></i>尖峰</span>
@@ -200,6 +202,7 @@
                 @click="onBarClick(bar)"
               >
                 <el-icon v-if="bar.showLockIcon" :size="11" class="gb-lock-ico"><Lock /></el-icon>
+                <span v-if="bar.execBadge && !bar.showLockIcon" class="gb-exec-dot">{{ bar.execBadge }}</span>
                 <span v-if="bar.displayText" class="gb-bar-text">{{ bar.displayText }}</span>
               </button>
 
@@ -239,6 +242,9 @@
       <div v-if="hoverBar.transitionType">色系换型：{{ hoverBar.transitionType }}</div>
       <div v-if="hoverBar.kwh !== undefined">估算耗电：{{ hoverBar.kwh }} 度</div>
       <div v-if="hoverBar.isCritical" class="gb-tt-flag">关键路径工序</div>
+      <div v-if="hoverBar.execStatusLabel">现场状态：{{ hoverBar.execStatusLabel }}</div>
+      <div v-if="hoverBar.actualClockRange">实报时段：{{ hoverBar.actualClockRange }}</div>
+      <div v-if="hoverBar.operatorText">当班人员：{{ hoverBar.operatorText }}</div>
       <div v-if="hoverBar.isFrozen" class="gb-tt-flag">已锁定任务</div>
     </div>
 
@@ -252,6 +258,12 @@
         <el-descriptions-item label="内容">{{ selectedTask.fullText || selectedTask.detailTitle }}</el-descriptions-item>
         <el-descriptions-item label="资源">{{ selectedTask.resourceName }}</el-descriptions-item>
         <el-descriptions-item label="计划时段">{{ selectedTask.clockRange }}</el-descriptions-item>
+        <el-descriptions-item v-if="selectedTask.actualClockRange" label="实报时段">
+          {{ selectedTask.actualClockRange }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="selectedTask.execStatusLabel" label="现场执行">
+          {{ selectedTask.execStatusLabel }}{{ selectedTask.operatorText ? `（${selectedTask.operatorText}）` : '' }}
+        </el-descriptions-item>
         <el-descriptions-item label="持续时长">{{ selectedTask.tDur }} 分钟</el-descriptions-item>
         <el-descriptions-item v-if="selectedTask.kwh !== undefined" label="估算耗电">
           {{ selectedTask.kwh }} 度
@@ -276,13 +288,24 @@
               />
             </el-select>
           </el-form-item>
-          <el-form-item :label="`开工时刻（分钟，对应挂钟 ${minToClock(reassignForm.target_start_time)}）`">
-            <el-input-number
-              v-model="reassignForm.target_start_time"
-              :min="0"
-              :step="5"
-              style="width: 100%;"
-            />
+          <el-form-item label="目标开工挂钟时刻">
+            <div style="display: flex; gap: 8px; width: 100%; align-items: center;">
+              <el-select v-model="reassignForm.day_offset" style="width: 84px;" @change="syncMinutesFromClock">
+                <el-option label="今日" :value="0" />
+                <el-option label="次日" :value="1" />
+                <el-option label="第3天" :value="2" />
+              </el-select>
+              <input
+                v-model="reassignForm.clock_hhmm"
+                type="time"
+                step="300"
+                class="gb-time-input"
+                @change="syncMinutesFromClock"
+              />
+            </div>
+            <div class="sap-meta-text" style="margin-top: 4px;">
+              折合班次偏移 {{ reassignForm.target_start_time }} 分钟（开班 {{ String(store.overview?.settings?.shift_start_hour ?? 8).padStart(2, '0') }}:00）
+            </div>
           </el-form-item>
           <el-button type="primary" size="small" :loading="reassigning" @click="submitDrawerReassign">
             应用改派
@@ -335,7 +358,29 @@ const dragState = ref(null)
 const reassignForm = reactive({
   target_machine_id: null,
   target_start_time: 0,
+  day_offset: 0,
+  clock_hhmm: '08:00',
 })
+
+function syncClockFromMinutes(minutes) {
+  const startH = Number(store.overview?.settings?.shift_start_hour ?? 8)
+  const total = startH * 60 + Math.max(0, Math.round(Number(minutes || 0)))
+  const dayOffset = Math.floor(total / 1440)
+  const inDay = total % 1440
+  const hh = String(Math.floor(inDay / 60)).padStart(2, '0')
+  const mm = String(inDay % 60).padStart(2, '0')
+  reassignForm.day_offset = Math.min(2, dayOffset)
+  reassignForm.clock_hhmm = `${hh}:${mm}`
+}
+
+function syncMinutesFromClock() {
+  const startH = Number(store.overview?.settings?.shift_start_hour ?? 8)
+  const [hhStr, mmStr] = String(reassignForm.clock_hhmm || '08:00').split(':')
+  const hh = Number(hhStr || 0)
+  const mm = Number(mmStr || 0)
+  const total = Number(reassignForm.day_offset || 0) * 1440 + hh * 60 + mm
+  reassignForm.target_start_time = Math.max(0, total - startH * 60)
+}
 
 let suppressNextClick = false
 
@@ -448,20 +493,44 @@ function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
     ? `OP${ev.op_index} ${ev.stage_name}`
     : `J${ev.job_id}-${ev.op_index} ${ev.stage_name}`
   const shortText = useOrderView ? `OP${ev.op_index}` : `J${ev.job_id}-${ev.op_index}`
-  const bg = ev.is_frozen
-    ? '#6c7a89'
-    : ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length]
 
-  const showLockIcon = Boolean(ev.is_frozen) && rawW >= 54
-  const extraChrome = showLockIcon ? 14 : 0
+  const liveMap = store.overview?.dispatch_status_map || {}
+  const live = liveMap[`${ev.order_code}#${ev.op_index}`] || null
+  const execStatus = live?.status || ev.exec_status || ''
+  const isLocked = Boolean(ev.is_frozen || live?.locked || execStatus === 'RUNNING' || execStatus === 'DONE')
+  const isDone = execStatus === 'DONE'
+  const isRunning = execStatus === 'RUNNING'
+  const isDelayed = execStatus === 'DELAYED'
+
+  let bg = ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length]
+  if (isDone) bg = '#256f3a'
+  else if (isLocked && !isRunning) bg = '#6c7a89'
+
+  const showLockIcon = isLocked && !isDone && !isRunning && rawW >= 54
+  const execBadge = isDone && rawW >= 32 ? '✓' : isRunning && rawW >= 32 ? '▶' : isDelayed && rawW >= 32 ? '!' : ''
+  const extraChrome = showLockIcon ? 14 : execBadge ? 14 : 0
   const candidates = rawW >= 42 ? [fullText, shortText] : []
+
+  const statusTextMap = {
+    RUNNING: '生产中',
+    DONE: '已完工',
+    DELAYED: live?.abnormal_code ? `异常（${live.abnormal_code}）` : '异常/延期',
+    BLOCKED: '设备故障阻塞',
+  }
+  const actualClockRange = live && live.actual_start !== null && live.actual_start !== undefined
+    ? `${minToClock(live.actual_start)}${live.actual_end !== null && live.actual_end !== undefined ? ` ~ ${minToClock(live.actual_end)}` : '（在制）'}`
+    : ''
+  const operatorText = live ? [live.shift_name, live.operator_name].filter(Boolean).join(' · ') : ''
 
   return {
     id: `${useOrderView ? 'OOP' : 'OP'}_${ev.order_code}_${ev.op_index}`,
     kind: 'op',
     barClass: {
       'gb-bar-op': true,
-      'is-frozen': Boolean(ev.is_frozen),
+      'is-frozen': isLocked && !isDone && !isRunning,
+      'is-exec-done': isDone,
+      'is-exec-running': isRunning,
+      'is-exec-delayed': isDelayed,
       'is-critical': Boolean(ev.is_critical),
     },
     style: {
@@ -470,6 +539,10 @@ function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
       backgroundColor: bg,
     },
     showLockIcon,
+    execBadge,
+    execStatusLabel: statusTextMap[execStatus] || '',
+    actualClockRange,
+    operatorText,
     displayText: gateBarText(rawW, candidates, extraChrome),
     fullText,
     detailTitle: `${ev.order_code} OP${ev.op_index}（${ev.stage_name}）`,
@@ -484,7 +557,7 @@ function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
     clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
     kwh: energyToKwh(ev.processing_energy),
     isCritical: Boolean(ev.is_critical),
-    isFrozen: Boolean(ev.is_frozen),
+    isFrozen: isLocked,
   }
 }
 
@@ -753,6 +826,7 @@ function onBarClick(bar) {
   if (bar.kind === 'op' && !bar.isFrozen) {
     reassignForm.target_machine_id = bar.machineId
     reassignForm.target_start_time = Math.round(bar.startTime)
+    syncClockFromMinutes(reassignForm.target_start_time)
   }
   detailOpen.value = true
 }
