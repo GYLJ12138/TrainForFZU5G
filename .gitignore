@@ -20,3 +20,10 @@ data/outputs/bc_models/*.pt
 Thumbs.db
 .vscode/
 .idea/
+
+# 前端依赖与运行期 SQLite 数据库/导出缓存
+frontend/node_modules/
+data/mes_production.db
+data/mes_production.db-wal
+data/mes_production.db-shm
+data/outputs/mes_exports/
