@@ -90,9 +90,14 @@
               </el-table-column>
             </el-table>
 
-            <el-button type="primary" size="small" :loading="savingSettings" @click="saveSettings">
-              保存参数与电价表
-            </el-button>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <el-button type="primary" size="small" :loading="savingSettings" @click="saveSettings">
+                保存参数与电价表
+              </el-button>
+              <a href="/api/mes/backup/db" download style="text-decoration: none;">
+                <el-button size="small">备份数据库 (.db)</el-button>
+              </a>
+            </div>
           </el-col>
         </el-row>
       </el-tab-pane>

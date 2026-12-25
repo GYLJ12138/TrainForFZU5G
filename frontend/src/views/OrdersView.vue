@@ -43,7 +43,11 @@
       <el-table-column prop="fabric_name" label="面料" min-width="140" />
       <el-table-column prop="batch_meters" label="批量 (米)" width="95" align="right" />
       <el-table-column prop="op_count" label="工序" width="75" align="center" />
-      <el-table-column prop="due_date" label="交期 (min)" width="105" align="right" />
+      <el-table-column label="计划交期" width="120" align="right">
+        <template #default="{ row }">
+          <span :title="`距开班 ${row.due_date} 分钟`">{{ minToClock(row.due_date, true) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="优先级" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="statusTagMeta(row.priority).type" size="small" effect="plain">
@@ -153,7 +157,7 @@ import {
   Warning,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
-import { bumpDataVersion, colorGroupMeta, materialTagMeta, refreshOverview, statusTagMeta, store } from '../store'
+import { bumpDataVersion, colorGroupMeta, materialTagMeta, minToClock, refreshOverview, statusTagMeta, store } from '../store'
 import OrderFormDialog from '../components/OrderFormDialog.vue'
 import TravelerCardDialog from '../components/TravelerCardDialog.vue'
 import MesIcon from '../components/MesIcon.vue'

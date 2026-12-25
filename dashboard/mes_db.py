@@ -68,6 +68,25 @@ def _now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _current_shift_minutes(shift_start_hour: int = 8) -> float:
+    """将当前系统挂钟时刻换算为距开班时刻的分钟数（跨日按 1440 分钟回绕）。"""
+    now = datetime.now()
+    now_min = now.hour * 60 + now.minute + now.second / 60.0
+    delta = now_min - float(shift_start_hour) * 60.0
+    if delta < 0:
+        delta += 1440.0
+    return round(delta, 2)
+
+
+def _min_to_clock_str(minutes: float, shift_start_hour: int = 8) -> str:
+    total = int(round(max(0.0, float(minutes)))) + int(shift_start_hour) * 60
+    day_offset = total // 1440
+    in_day = total % 1440
+    hh, mm = divmod(in_day, 60)
+    prefix = "" if day_offset == 0 else ("次日 " if day_offset == 1 else f"第{day_offset + 1}天 ")
+    return f"{prefix}{hh:02d}:{mm:02d}"
+
+
 def resolve_db_path(db_path: Optional[Path | str] = None) -> Path:
     if db_path is not None:
         return Path(db_path)
@@ -1068,7 +1087,7 @@ def complete_schedule_run(
             """,
             (message, ts, json.dumps(pareto_solutions, ensure_ascii=False), default_idx, run_id),
         )
-        add_log("APS", "INFO", f"排产批次 {run_id} 求解完成，得到 {len(pareto_solutions)} 个代表性 Pareto 方案", conn=conn)
+        add_log("APS", "INFO", f"排产批次 {run_id} 求解完成，生成 {len(pareto_solutions)} 套候选排产方案", conn=conn)
         conn.commit()
 
 
@@ -1162,7 +1181,7 @@ def publish_schedule_run(
             raise ValueError(f"排产批次 {run_id} 当前状态为 {row['status']}，尚不可发布")
         sols = json.loads(row["pareto_json"] or "[]")
         if not sols:
-            raise ValueError("该排产批次没有可发布的 Pareto 方案")
+            raise ValueError("该排产批次没有可发布的排产方案")
         idx = max(0, min(len(sols) - 1, int(solution_idx)))
         sol = sols[idx]
 
@@ -1286,10 +1305,13 @@ def publish_schedule_run(
                     (oid,),
                 )
 
+        s_row = conn.execute("SELECT shift_start_hour FROM workshop_settings WHERE id=1").fetchone()
+        shift_start_h = int(s_row["shift_start_hour"]) if s_row else 8
+        finish_clock = _min_to_clock_str(sol["cmax"], shift_start_h)
         add_log(
             "DISPATCH",
             "INFO",
-            f"已正式发布排产批次 {run_id} 方案#{idx + 1}（{sol.get('strategy_role', '')} | Cmax={sol['cmax']} | 电费 ¥{sol['estimated_cost_rmb']}），"
+            f"已正式发布排产批次 {run_id} 方案#{idx + 1}（{sol.get('strategy_role', '')} | 预计全部了机 {finish_clock} | 电费 ¥{sol['estimated_cost_rmb']}），"
             f"下发机台派工 {machine_inserted} 条、AGV 搬运单 {agv_inserted} 条",
             {"run_id": run_id, "solution_idx": idx, "machine_tasks": machine_inserted, "agv_tasks": agv_inserted},
             conn=conn,
@@ -1351,6 +1373,7 @@ def execute_dispatch_action(
     good_meters: Optional[float] = None,
     defect_meters: Optional[float] = None,
     defect_reason: str = "",
+    actual_time: Optional[float] = None,
     db_path: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
     action = action.lower().strip()
@@ -1362,6 +1385,13 @@ def execute_dispatch_action(
         if row is None:
             raise ValueError(f"派工单 #{task_id} 不存在")
         t = dict(row)
+        s_row = conn.execute("SELECT shift_start_hour FROM workshop_settings WHERE id=1").fetchone()
+        shift_start_h = int(s_row["shift_start_hour"]) if s_row else 8
+        now_shift_min = (
+            round(max(0.0, float(actual_time)), 2)
+            if actual_time is not None
+            else _current_shift_minutes(shift_start_h)
+        )
 
         if action == "start":
             if t["status"] == "DONE":
@@ -1377,18 +1407,23 @@ def execute_dispatch_action(
                     raise ValueError(
                         f"订单 {ord_row['order_code']} 物料未齐套（{reason}），禁止开工，请先在生产工单页确认齐套"
                     )
-            actual_start = t["planned_start"] if t["actual_start"] is None else t["actual_start"]
+            actual_start = now_shift_min if t["actual_start"] is None else float(t["actual_start"])
             conn.execute(
                 "UPDATE dispatch_tasks SET status='RUNNING', locked=1, actual_start=?, operator_note=? WHERE task_id=?",
                 (actual_start, note or t["operator_note"], task_id),
             )
             if t["task_type"] == "MACHINE" and t["order_id"]:
                 conn.execute("UPDATE orders SET status='IN_PROGRESS' WHERE id=? AND status!='COMPLETED'", (t["order_id"],))
-            add_log("SHOPFLOOR", "INFO", f"开工报工：{t['resource_name']} 执行 {t['order_code']} 工序{t['op_index']}({t['stage_name']})", conn=conn)
+            add_log(
+                "SHOPFLOOR",
+                "INFO",
+                f"开工报工：{t['resource_name']} 执行 {t['order_code']} 工序{t['op_index']}({t['stage_name']})（实报 {_min_to_clock_str(actual_start, shift_start_h)}）",
+                conn=conn,
+            )
 
         elif action == "complete":
-            actual_start = t["planned_start"] if t["actual_start"] is None else t["actual_start"]
-            actual_end = t["planned_end"]
+            actual_start = now_shift_min if t["actual_start"] is None else float(t["actual_start"])
+            actual_end = round(max(float(actual_start), now_shift_min), 2)
 
             for val_label, val in (
                 ("实产米数", actual_meters),
@@ -1608,4 +1643,108 @@ def get_pending_alerts(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
         "shortage_orders": shortage_orders,
         "shortage_count": len(shortage_orders),
         "reasons": reasons,
+    }
+
+
+def get_yield_summary(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
+    """汇总现场完工报工的实产米数、良品率与疵点原因分布（按机台、按工单）。"""
+    with get_conn(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT resource_id, resource_name, order_code, style_code,
+                   actual_meters, good_meters, defect_meters, defect_reason, status
+            FROM dispatch_tasks
+            WHERE task_type='MACHINE' AND (status='DONE' OR actual_meters > 0)
+            ORDER BY task_id ASC
+            """
+        ).fetchall()
+
+    total_actual = 0.0
+    total_good = 0.0
+    total_defect = 0.0
+    by_machine_map: Dict[int, Dict[str, Any]] = {}
+    by_order_map: Dict[str, Dict[str, Any]] = {}
+    reason_map: Dict[str, Dict[str, Any]] = {}
+
+    for r in rows:
+        a_m = float(r["actual_meters"] or 0.0)
+        g_m = float(r["good_meters"] or 0.0)
+        d_m = float(r["defect_meters"] or 0.0)
+        total_actual += a_m
+        total_good += g_m
+        total_defect += d_m
+
+        mid = int(r["resource_id"])
+        bm = by_machine_map.setdefault(
+            mid,
+            {
+                "machine_id": mid,
+                "machine_name": r["resource_name"] or f"M{mid}",
+                "tasks": 0,
+                "actual_meters": 0.0,
+                "good_meters": 0.0,
+                "defect_meters": 0.0,
+            },
+        )
+        bm["tasks"] += 1
+        bm["actual_meters"] += a_m
+        bm["good_meters"] += g_m
+        bm["defect_meters"] += d_m
+
+        oc = r["order_code"]
+        bo = by_order_map.setdefault(
+            oc,
+            {
+                "order_code": oc,
+                "style_code": r["style_code"] or "",
+                "tasks": 0,
+                "actual_meters": 0.0,
+                "good_meters": 0.0,
+                "defect_meters": 0.0,
+            },
+        )
+        bo["tasks"] += 1
+        bo["actual_meters"] += a_m
+        bo["good_meters"] += g_m
+        bo["defect_meters"] += d_m
+
+        if d_m > 0:
+            reason = (r["defect_reason"] or "").strip() or "未注明疵点"
+            rm = reason_map.setdefault(reason, {"reason": reason, "meters": 0.0, "count": 0})
+            rm["meters"] += d_m
+            rm["count"] += 1
+
+    def _finalize(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        for it in items:
+            a = it["actual_meters"]
+            it["actual_meters"] = round(a, 1)
+            it["good_meters"] = round(it["good_meters"], 1)
+            it["defect_meters"] = round(it["defect_meters"], 1)
+            it["yield_rate_pct"] = round((it["good_meters"] / a) * 100.0, 2) if a > 0 else 100.0
+        return items
+
+    by_machine = _finalize(sorted(by_machine_map.values(), key=lambda x: x["machine_id"]))
+    by_order = _finalize(sorted(by_order_map.values(), key=lambda x: x["order_code"]))
+    defect_reasons = sorted(
+        (
+            {
+                "reason": v["reason"],
+                "meters": round(v["meters"], 1),
+                "count": v["count"],
+                "share_pct": round((v["meters"] / total_defect) * 100.0, 1) if total_defect > 0 else 0.0,
+            }
+            for v in reason_map.values()
+        ),
+        key=lambda x: (-x["meters"], x["reason"]),
+    )
+
+    return {
+        "reported_tasks_count": len(rows),
+        "total_actual_meters": round(total_actual, 1),
+        "total_good_meters": round(total_good, 1),
+        "total_defect_meters": round(total_defect, 1),
+        "yield_rate_pct": round((total_good / total_actual) * 100.0, 2) if total_actual > 0 else None,
+        "by_machine": by_machine,
+        "by_order": by_order,
+        "defect_reasons": defect_reasons,
     }

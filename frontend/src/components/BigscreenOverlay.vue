@@ -33,16 +33,18 @@
         </div>
       </div>
       <div class="bs-kpi-box">
-        <div class="label">已发布最大完工 Cmax</div>
-        <div class="val">{{ sol ? sol.cmax : '--' }}</div>
+        <div class="label">预计全部了机</div>
+        <div class="val">{{ sol ? minToClock(sol.cmax, true) : '--' }}</div>
       </div>
       <div class="bs-kpi-box">
         <div class="label">预估总电费</div>
         <div class="val" style="color: #e6a23c;">{{ sol ? `¥${sol.estimated_cost_rmb}` : '--' }}</div>
       </div>
       <div class="bs-kpi-box">
-        <div class="label">派工完工进度</div>
-        <div class="val" style="color: #409eff;">{{ progressPct }}%</div>
+        <div class="label">派工进度 / 综合良率</div>
+        <div class="val" style="color: #409eff;">
+          {{ progressPct }}%{{ yieldRateText ? ` · ${yieldRateText}` : '' }}
+        </div>
       </div>
     </div>
 
@@ -93,7 +95,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { refreshOverview, store } from '../store'
+import { minToClock, refreshOverview, store } from '../store'
 
 const emit = defineEmits(['close'])
 const clock = ref('--:--:--')
@@ -106,6 +108,10 @@ const progressPct = computed(() => {
   const dc = ov.value?.dispatch_counts
   if (!dc || !dc.machine_total) return 0
   return Math.round((dc.machine_done / dc.machine_total) * 100)
+})
+const yieldRateText = computed(() => {
+  const rate = ov.value?.yield_summary?.yield_rate_pct
+  return rate !== null && rate !== undefined ? `${rate}%` : ''
 })
 
 function onKeydown(e) {

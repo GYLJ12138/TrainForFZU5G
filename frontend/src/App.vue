@@ -123,7 +123,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Cellphone, FullScreen, Plus, Refresh, User, WarningFilled } from '@element-plus/icons-vue'
 import { api } from './api'
 import {
@@ -165,7 +165,29 @@ const lanLoading = ref(false)
 const lanUrl = ref('')
 const lanQrSvg = ref('')
 
-function handleRoleChange(role) {
+const ADMIN_PIN = '1234'
+
+async function handleRoleChange(role) {
+  if (role === 'admin' && store.role !== 'admin') {
+    try {
+      const { value } = await ElMessageBox.prompt(
+        '切换至系统管理员视图需输入 4 位口令（演示默认：1234）',
+        '管理员身份校验',
+        {
+          inputType: 'password',
+          inputPlaceholder: '请输入 4 位口令',
+          confirmButtonText: '确认切换',
+          cancelButtonText: '取消',
+        }
+      )
+      if ((value || '').trim() !== ADMIN_PIN) {
+        ElMessage.error('管理员口令不正确')
+        return
+      }
+    } catch {
+      return
+    }
+  }
   setRole(role)
   const label = ROLES.find((r) => r.key === role)?.label || role
   ElMessage.success(`已切换为「${label}」视图`)

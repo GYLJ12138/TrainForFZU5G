@@ -12,6 +12,8 @@ import csv
 import io
 import json
 import socket
+import sqlite3
+import tempfile
 import threading
 import uuid
 from datetime import datetime
@@ -53,6 +55,10 @@ app.mount("/exports", StaticFiles(directory=str(EXPORTS_DIR)), name="exports")
 
 # 启动时自动建表并初始化真实 TX03 纺织车间数据
 mes_db.init_db()
+
+# 实时排产互斥锁（防止重复点击同时启动多个求解线程）
+_SOLVE_LOCK = threading.Lock()
+_ACTIVE_SOLVE_RUN_ID: Optional[str] = None
 
 
 # -------------------- Pydantic 请求模型 --------------------
@@ -144,6 +150,7 @@ class DispatchActionReq(BaseModel):
     good_meters: Optional[float] = None
     defect_meters: Optional[float] = None
     defect_reason: str = ""
+    actual_time: Optional[float] = None
 
 
 class ReassignOpReq(BaseModel):
@@ -289,6 +296,9 @@ def mes_overview() -> Dict[str, Any]:
         else None,
         "algorithms": solver_adapter.AVAILABLE_ALGORITHMS,
         "recent_logs": mes_db.list_logs(limit=20),
+        "yield_summary": mes_db.get_yield_summary(),
+        "solving": _ACTIVE_SOLVE_RUN_ID is not None,
+        "active_solve_run_id": _ACTIVE_SOLVE_RUN_ID,
     }
 
 
@@ -464,14 +474,28 @@ def mes_import_orders_csv(req: CsvImportReq) -> Dict[str, Any]:
 
 @app.post("/api/mes/schedules/run")
 def mes_run_schedule(req: ScheduleRunReq) -> Dict[str, Any]:
+    global _ACTIVE_SOLVE_RUN_ID
+    if not _SOLVE_LOCK.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail=f"当前已有排产任务（{_ACTIVE_SOLVE_RUN_ID or '计算中'}）正在运行，请等待完成后再发起新排产",
+        )
+
     run_id = f"RUN-{datetime.now().strftime('%H%M%S')}-{uuid.uuid4().hex[:4].upper()}"
-    mes_db.create_schedule_run(
-        run_id=run_id,
-        algorithm=req.algorithm,
-        budget_sec=req.budget_sec,
-        seed=req.seed,
-        trigger_reason=req.trigger_reason,
-    )
+    _ACTIVE_SOLVE_RUN_ID = run_id
+    try:
+        mes_db.create_schedule_run(
+            run_id=run_id,
+            algorithm=req.algorithm,
+            budget_sec=req.budget_sec,
+            seed=req.seed,
+            trigger_reason=req.trigger_reason,
+        )
+    except Exception:
+        _ACTIVE_SOLVE_RUN_ID = None
+        _SOLVE_LOCK.release()
+        raise
+
     if req.sync:
         try:
             return solver_adapter.run_live_schedule(
@@ -484,10 +508,14 @@ def mes_run_schedule(req: ScheduleRunReq) -> Dict[str, Any]:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            _ACTIVE_SOLVE_RUN_ID = None
+            _SOLVE_LOCK.release()
 
     db_path = mes_db.resolve_db_path()
 
     def _worker() -> None:
+        global _ACTIVE_SOLVE_RUN_ID
         try:
             solver_adapter.run_live_schedule(
                 run_id=run_id,
@@ -501,8 +529,16 @@ def mes_run_schedule(req: ScheduleRunReq) -> Dict[str, Any]:
         except Exception:
             # 异常已由 run_live_schedule 记录到 SQLite status='FAILED' 与 execution_logs
             pass
+        finally:
+            _ACTIVE_SOLVE_RUN_ID = None
+            _SOLVE_LOCK.release()
 
-    threading.Thread(target=_worker, daemon=True, name=f"solver-{run_id}").start()
+    try:
+        threading.Thread(target=_worker, daemon=True, name=f"solver-{run_id}").start()
+    except Exception:
+        _ACTIVE_SOLVE_RUN_ID = None
+        _SOLVE_LOCK.release()
+        raise
     return {"run_id": run_id, "status": "RUNNING", "algorithm": req.algorithm, "budget_sec": req.budget_sec}
 
 
@@ -573,10 +609,51 @@ def mes_dispatch_action(task_id: int, req: DispatchActionReq) -> Dict[str, Any]:
             good_meters=req.good_meters,
             defect_meters=req.defect_meters,
             defect_reason=req.defect_reason,
+            actual_time=req.actual_time,
         )
         return {"task": task, "alerts": mes_db.get_pending_alerts()}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/mes/reports/yield")
+def mes_yield_report() -> Dict[str, Any]:
+    return mes_db.get_yield_summary()
+
+
+@app.get("/api/mes/backup/db")
+def mes_backup_db() -> Response:
+    """使用 SQLite 在线备份 API 生成一致性数据库快照供下载。"""
+    src_path = mes_db.resolve_db_path()
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="数据库文件不存在")
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"textile_mes_backup_{ts}.db"
+    tmp_path = Path(tempfile.gettempdir()) / f"{uuid.uuid4().hex}_{filename}"
+    src_conn: Optional[sqlite3.Connection] = None
+    dst_conn: Optional[sqlite3.Connection] = None
+    try:
+        src_conn = sqlite3.connect(str(src_path))
+        dst_conn = sqlite3.connect(str(tmp_path))
+        src_conn.backup(dst_conn)
+        dst_conn.close()
+        dst_conn = None
+        src_conn.close()
+        src_conn = None
+        data = tmp_path.read_bytes()
+    finally:
+        if dst_conn is not None:
+            dst_conn.close()
+        if src_conn is not None:
+            src_conn.close()
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+    mes_db.add_log("SYSTEM", "INFO", f"已导出车间 SQLite 数据库备份：{filename}（{len(data) // 1024} KB）")
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/api/mes/logs")

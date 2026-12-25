@@ -217,7 +217,12 @@ def build_instance_from_db(
                     frozen_tasks.append(t)
                     frozen_keys.add((t["order_code"], int(t["op_index"])))
                     frozen_order_codes.add(t["order_code"])
-                    end_t = float(t["actual_end"] if t["actual_end"] is not None else t["planned_end"])
+                    st_t = float(t["actual_start"] if t["actual_start"] is not None else t["planned_start"])
+                    if t["actual_end"] is not None:
+                        end_t = max(st_t, float(t["actual_end"]))
+                    else:
+                        planned_dur = max(0.0, float(t["planned_end"]) - float(t["planned_start"]))
+                        end_t = max(float(t["planned_end"]), round(st_t + planned_dur, 2))
                     if end_t > frozen_offset:
                         frozen_offset = end_t
 
@@ -486,7 +491,7 @@ def _apply_color_gradient_changeover(sol: Dict[str, Any], ctx: BuildContext) -> 
             key=lambda x: x[0],
         )
         idle_blocks = []
-        cur = float(ctx.frozen_offset) if ctx.frozen_tasks else 0.0
+        cur = 0.0
         for s, e in busy:
             if s > cur + 1e-6:
                 idle_blocks.append({"start": round(cur, 2), "end": round(s, 2), "duration": round(s - cur, 2)})
@@ -503,6 +508,7 @@ def _apply_color_gradient_changeover(sol: Dict[str, Any], ctx: BuildContext) -> 
         new_ie += idle_e
         total_idle_t += idle_t
 
+    sol["pe"] = round(sum(float(e["processing_energy"]) for e in ops), 2)
     sol["ie"] = round(new_ie, 2)
     sol["tec"] = round(float(sol["pe"]) + float(sol["ie"]) + float(sol["te"]), 2)
     sol["total_idle_time"] = round(total_idle_t, 2)
@@ -550,12 +556,34 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
             b = integrate_tou_interval(ib["start"], ib["end"], idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
             _accum(b, mid)
 
+    agv_busy_by_id: Dict[int, List[Tuple[float, float]]] = {}
     for leg in sol.get("agv_events", []):
         aid = int(leg["agv_id"])
         a_db = ctx.all_agvs_by_id.get(aid, {})
         pwr = float(a_db.get("load_power", 2.0) if leg.get("leg_type") == "loaded" else a_db.get("idle_power", 1.0))
-        b = integrate_tou_interval(leg["start_time"], leg["end_time"], pwr, shift_start_hour, tou_schedule, energy_to_kwh)
+        s_t, e_t = float(leg["start_time"]), float(leg["end_time"])
+        b = integrate_tou_interval(s_t, e_t, pwr, shift_start_hour, tou_schedule, energy_to_kwh)
         _accum(b, None)
+        agv_busy_by_id.setdefault(aid, []).append((s_t, e_t))
+
+    # 补齐 AGV 在 [agv_start, end_time] 内的待机等待能耗，与论文公式 te 完全对齐
+    agv_start_base = float(ctx.frozen_offset) if ctx.frozen_tasks else 0.0
+    for a_st in sol.get("agv_stats", []):
+        aid = int(a_st["agv_id"])
+        a_end = float(a_st.get("end_time", 0.0))
+        if a_end <= agv_start_base + 1e-6:
+            continue
+        idle_p = float(ctx.all_agvs_by_id.get(aid, {}).get("idle_power", 1.0))
+        busy_legs = sorted(agv_busy_by_id.get(aid, []), key=lambda x: x[0])
+        cur = agv_start_base
+        for s_t, e_t in busy_legs:
+            if s_t > cur + 1e-6:
+                b = integrate_tou_interval(cur, s_t, idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
+                _accum(b, None)
+            cur = max(cur, e_t)
+        if a_end > cur + 1e-6:
+            b = integrate_tou_interval(cur, a_end, idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
+            _accum(b, None)
 
     tou_cost_rmb = round(sum(totals[t]["rmb"] for t in TIER_ORDER), 2)
     sol["flat_cost_rmb"] = flat_cost_rmb
@@ -620,7 +648,11 @@ def _remap_and_merge_frozen(sol: Dict[str, Any], ctx: BuildContext) -> Dict[str,
     if ctx.frozen_tasks:
         for ft in ctx.frozen_tasks:
             st = float(ft["actual_start"] if ft["actual_start"] is not None else ft["planned_start"])
-            et = float(ft["actual_end"] if ft["actual_end"] is not None else ft["planned_end"])
+            if ft["actual_end"] is not None:
+                et = max(st, float(ft["actual_end"]))
+            else:
+                planned_dur = max(0.0, float(ft["planned_end"]) - float(ft["planned_start"]))
+                et = max(float(ft["planned_end"]), round(st + planned_dur, 2))
             sol["op_events"].append(
                 {
                     "job_id": int(ft["job_id"]),
@@ -942,7 +974,13 @@ def reassign_schedule_operation(
                 f"预计完工时刻（{new_end:.0f} 分）晚于后道工序 OP{next_op['op_index']} 开工时间（{next_start:.0f} 分），请先将后道右移"
             )
 
-    # 5. 目标机台时间防撞约束
+    # 5. 目标机台时间防撞约束 + 6. 换型间隙硬校验（不再静默截断）
+    use_changeover = bool(settings.get("use_changeover", True))
+    base_co_target = float(target_m.get("changeover_time", 0.0))
+    cur_color = ev.get("color_group") or order_db.get("color_group", "MEDIUM")
+    cur_style = ev.get("style_code", "")
+
+    same_m_others = []
     for other in sol["op_events"]:
         if other is ev or int(other["machine_id"]) != target_mid:
             continue
@@ -952,17 +990,101 @@ def reassign_schedule_operation(
             raise ValueError(
                 f"与机台 M{target_mid} 上的 {other['order_code']}-OP{other['op_index']}（{o_st:.0f}~{o_et:.0f} 分）存在时间冲突"
             )
+        same_m_others.append(other)
+
+    if use_changeover and base_co_target > 0:
+        prev_on_m = [o for o in same_m_others if float(o["end_time"]) <= new_start + 1e-6]
+        next_on_m = [o for o in same_m_others if float(o["start_time"]) >= new_end - 1e-6]
+        if prev_on_m:
+            prev_m = max(prev_on_m, key=lambda o: float(o["end_time"]))
+            if prev_m.get("style_code", "") != cur_style:
+                pc = prev_m.get("color_group") or orders_by_code.get(prev_m["order_code"], {}).get("color_group", "MEDIUM")
+                req_co, _ = gradient_changeover_duration(base_co_target, pc, cur_color)
+                gap_prev = new_start - float(prev_m["end_time"])
+                if gap_prev < req_co - 1e-6:
+                    raise ValueError(
+                        f"与机台 M{target_mid} 前道不同款工序 {prev_m['order_code']}-OP{prev_m['op_index']} 间隔仅 {gap_prev:.0f} 分，"
+                        f"不足所需换型时间 {req_co:.0f} 分，请右移开工时间"
+                    )
+        if next_on_m:
+            next_m = min(next_on_m, key=lambda o: float(o["start_time"]))
+            if next_m.get("style_code", "") != cur_style:
+                nc = next_m.get("color_group") or orders_by_code.get(next_m["order_code"], {}).get("color_group", "MEDIUM")
+                req_co, _ = gradient_changeover_duration(base_co_target, cur_color, nc)
+                gap_next = float(next_m["start_time"]) - new_end
+                if gap_next < req_co - 1e-6:
+                    raise ValueError(
+                        f"与机台 M{target_mid} 后道不同款工序 {next_m['order_code']}-OP{next_m['op_index']} 间隔仅 {gap_next:.0f} 分，"
+                        f"不足所需换型时间 {req_co:.0f} 分，请左移开工时间或先调整后道工序"
+                    )
 
     # 校验全部通过：更新工序事件
+    old_mid = int(ev["machine_id"])
     ev["machine_id"] = target_mid
     ev["start_time"] = new_start
     ev["end_time"] = new_end
     ev["processing_time"] = round(new_pt, 2)
     ev["processing_energy"] = round(new_pt * new_pwr, 2)
 
-    # 在不挪动任何手工定位工序的前提下，按实际间隙夹紧重建 changeovers & machine_stats
+    # 重算该工序及紧邻后道工序的关联 AGV 搬运段与搬运能耗
+    transit_raw = mes_db.get_transit_matrix(db_path)
+
+    def _transit_dur(src: int, dst: int) -> float:
+        if src == dst:
+            return 0.0
+        if 0 <= src < len(transit_raw) and 0 <= dst < len(transit_raw[src]):
+            return round(max(0.0, float(transit_raw[src][dst])), 2)
+        return round(4.0 if (src == 0 or dst == 0) else 2.0 + abs(src - dst) * 1.2, 2)
+
+    agv_events = sol.get("agv_events", [])
+    ev_job_id = int(ev["job_id"])
+    agv_recomputed = False
+    for leg in agv_events:
+        if int(leg.get("job_id", -1)) != ev_job_id:
+            continue
+        leg_op = int(leg.get("op_index", -1))
+        if leg_op == target_op_idx and leg.get("leg_type") == "loaded":
+            src = int(leg.get("from_loc", 0))
+            dur = _transit_dur(src, target_mid)
+            leg["to_loc"] = target_mid
+            leg["end_time"] = new_start
+            leg["start_time"] = round(max(0.0, new_start - dur), 2)
+            agv_recomputed = True
+            # 同步调整对应的空驶赶赴段终点
+            for empty_leg in agv_events:
+                if (
+                    int(empty_leg.get("job_id", -1)) == ev_job_id
+                    and int(empty_leg.get("op_index", -1)) == target_op_idx
+                    and empty_leg.get("leg_type") == "empty"
+                ):
+                    e_dur = _transit_dur(int(empty_leg.get("from_loc", 0)), int(empty_leg.get("to_loc", src)))
+                    empty_leg["end_time"] = leg["start_time"]
+                    empty_leg["start_time"] = round(max(0.0, float(leg["start_time"]) - e_dur), 2)
+        elif leg_op == target_op_idx + 1 and leg.get("leg_type") == "loaded" and old_mid != target_mid:
+            dst = int(leg.get("to_loc", 0))
+            dur = _transit_dur(target_mid, dst)
+            leg["from_loc"] = target_mid
+            leg["start_time"] = new_end
+            leg["end_time"] = round(new_end + dur, 2)
+            agv_recomputed = True
+
+    # 重算总搬运能耗 te
+    new_te = 0.0
+    for leg in agv_events:
+        aid = int(leg.get("agv_id", 0))
+        a_db = agvs_by_id.get(aid, {})
+        pwr = float(a_db.get("load_power", 2.0) if leg.get("leg_type") == "loaded" else a_db.get("idle_power", 1.0))
+        dur = max(0.0, float(leg.get("end_time", 0.0)) - float(leg.get("start_time", 0.0)))
+        new_te += dur * pwr
+    sol["te"] = round(new_te, 2)
+    agv_notice = (
+        "已同步重算关联 AGV 搬运路径与能耗；若跨机台调整较多，建议重新排产以全局优化车队调度。"
+        if old_mid != target_mid
+        else ("已同步微调关联 AGV 到达时刻。" if agv_recomputed else "")
+    )
+
+    # 重建 changeovers & machine_stats
     ops = sol["op_events"]
-    use_changeover = bool(settings.get("use_changeover", True))
     new_changeovers: List[Dict[str, Any]] = []
     if use_changeover:
         by_m: Dict[int, List[Dict[str, Any]]] = {}
@@ -981,7 +1103,7 @@ def reassign_schedule_operation(
                 fc = prev_e.get("color_group") or orders_by_code.get(prev_e["order_code"], {}).get("color_group", "MEDIUM")
                 tc = cur_e.get("color_group") or orders_by_code.get(cur_e["order_code"], {}).get("color_group", "MEDIUM")
                 co_dur, trans_type = gradient_changeover_duration(base_co, fc, tc)
-                eff_dur = round(min(gap, co_dur), 2)
+                eff_dur = round(co_dur, 2) if gap + 1e-6 >= co_dur else round(gap, 2)
                 if eff_dur > 0:
                     co_start = round(float(prev_e["end_time"]), 2)
                     new_changeovers.append(
@@ -1028,7 +1150,7 @@ def reassign_schedule_operation(
             key=lambda x: x[0],
         )
         idle_blocks = []
-        cur = frozen_offset if has_frozen else 0.0
+        cur = 0.0
         for s, e in busy:
             if s > cur + 1e-6:
                 idle_blocks.append({"start": round(cur, 2), "end": round(s, 2), "duration": round(s - cur, 2)})
@@ -1099,7 +1221,7 @@ def reassign_schedule_operation(
     sols[idx] = sol
     mes_db.update_schedule_run_solutions(run_id, sols, db_path=db_path)
 
-    # 若当前方案已发布，同步更新未完工机台派工单
+    # 若当前方案已发布，同步更新未完工机台派工单及关联 AGV 搬运单
     if run.get("is_published") and int(run.get("selected_idx", 0)) == idx:
         with mes_db.get_conn(db_path) as conn:
             conn.execute(
@@ -1119,12 +1241,42 @@ def reassign_schedule_operation(
                     target_op_idx,
                 ),
             )
+            if agv_recomputed:
+                for leg in agv_events:
+                    if int(leg.get("job_id", -1)) != ev_job_id:
+                        continue
+                    leg_op = int(leg.get("op_index", -1))
+                    if leg_op in (target_op_idx, target_op_idx + 1):
+                        conn.execute(
+                            """
+                            UPDATE dispatch_tasks
+                            SET from_loc=?, to_loc=?, planned_start=?, planned_end=?
+                            WHERE run_id=? AND task_type='AGV' AND order_code=? AND op_index=? AND leg_type=? AND status!='DONE'
+                            """,
+                            (
+                                int(leg["from_loc"]),
+                                int(leg["to_loc"]),
+                                float(leg["start_time"]),
+                                float(leg["end_time"]),
+                                run_id,
+                                order_code,
+                                leg_op,
+                                str(leg["leg_type"]),
+                            ),
+                        )
             conn.commit()
 
     mes_db.add_log(
         "APS",
         "INFO",
-        f"人工微调排程：{order_code}-OP{target_op_idx} 调整至 M{target_mid}（{new_start:.0f}~{new_end:.0f} 分）",
+        f"人工微调排程：{order_code}-OP{target_op_idx} 调整至 M{target_mid}（{new_start:.0f}~{new_end:.0f} 分）"
+        + (f"；{agv_notice}" if agv_notice else ""),
         db_path=db_path,
     )
-    return {"run_id": run_id, "solution_idx": idx, "solution": sol}
+    return {
+        "run_id": run_id,
+        "solution_idx": idx,
+        "solution": sol,
+        "agv_recomputed": agv_recomputed,
+        "agv_notice": agv_notice,
+    }

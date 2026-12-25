@@ -100,6 +100,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getYieldReport: () => request('/api/mes/reports/yield'),
 
   getBenchmarkSummary: () => request('/api/benchmark-summary'),
   getDashboardData: () => request('/api/dashboard-data'),

@@ -3,8 +3,8 @@
     <!-- 车间业务排产工具栏（零学术术语） -->
     <div class="sap-toolbar">
       <div class="sap-toolbar-group">
-        <el-button type="primary" size="small" :icon="VideoPlay" :loading="solving" @click="startAutoSchedule">
-          一键智能排产
+        <el-button type="primary" size="small" :icon="VideoPlay" :loading="solving" :disabled="solving" @click="startAutoSchedule">
+          {{ solving ? '排产计算中...' : '一键智能排产' }}
         </el-button>
         <el-checkbox v-model="respectLocked" size="small">保留已开工工序</el-checkbox>
         <div class="sap-vrule"></div>
@@ -573,6 +573,7 @@ async function handleSelectHistory(runId) {
 }
 
 async function startAutoSchedule() {
+  if (solving.value) return
   solving.value = true
   progressPct.value = 5
   try {
@@ -707,7 +708,8 @@ async function handleReassign(payload) {
     }
     await refreshOverview()
     bumpDataVersion()
-    ElMessage.success(`已调整 ${payload.order_code}-OP${payload.op_index} 至 M${payload.target_machine_id}`)
+    const baseMsg = `已调整 ${payload.order_code}-OP${payload.op_index} 至 M${payload.target_machine_id}`
+    ElMessage.success(res.agv_notice ? `${baseMsg}（${res.agv_notice}）` : baseMsg)
     if (dockTab.value === 'load') {
       await nextTick()
       renderUtilChart()
