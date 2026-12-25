@@ -1,7 +1,7 @@
 <template>
   <div class="sap-section">
     <div class="sap-section-header">
-      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
         <h2 class="sap-title">车间排产甘特图</h2>
         <div class="sap-segmented">
           <button
@@ -34,6 +34,27 @@
             {{ z.label }}
           </button>
         </div>
+
+        <el-button
+          v-if="editable && viewMode === 'machine'"
+          size="small"
+          :type="editMode ? 'primary' : 'default'"
+          :plain="editMode"
+          :icon="Rank"
+          @click="editMode = !editMode"
+        >
+          {{ editMode ? '退出微调' : '人工微调' }}
+        </el-button>
+
+        <el-button
+          v-if="hasHighlight"
+          size="small"
+          link
+          type="primary"
+          @click="$emit('clear-highlight')"
+        >
+          取消高亮
+        </el-button>
       </div>
 
       <div class="gantt-legend">
@@ -46,7 +67,17 @@
       </div>
     </div>
 
-    <div v-if="solution && rows.length" class="gb-scroll" :style="{ maxHeight: height }">
+    <div v-if="editMode && viewMode === 'machine'" class="gb-edit-banner">
+      <el-icon :size="14"><Rank /></el-icon>
+      <span>人工微调已开启：拖动未锁定工序条可调整机台与开工时刻（5 分钟吸附）；也可点击工序条在右侧抽屉精确改派。</span>
+    </div>
+
+    <div
+      v-if="solution && rows.length"
+      ref="scrollContainerRef"
+      class="gb-scroll"
+      :style="{ maxHeight: height }"
+    >
       <div class="gb-inner" :style="{ width: `${LABEL_COL_W + timelineWidthPx}px` }">
         <!-- Sticky Ruler Header -->
         <div class="gb-header">
@@ -55,7 +86,6 @@
             <span class="gb-corner-right">工时</span>
           </div>
           <div class="gb-ruler" :style="{ width: `${timelineWidthPx}px` }">
-            <!-- Subtle TOU tariff indicator strip along bottom of ruler -->
             <div
               v-for="band in touBands"
               :key="`tb-${band.key}`"
@@ -76,7 +106,7 @@
         </div>
 
         <!-- Body Rows + Full-Height TOU & Grid Backdrop -->
-        <div class="gb-body">
+        <div ref="bodyRef" class="gb-body">
           <div class="gb-backdrop" :style="{ left: `${LABEL_COL_W}px`, width: `${timelineWidthPx}px` }">
             <div
               v-for="band in touBands"
@@ -97,50 +127,94 @@
           <div
             v-for="row in rows"
             :key="row.id"
+            :data-row-id="row.id"
+            :data-machine-id="row.machineId ?? ''"
             class="gb-row"
             :class="{
               'is-divider': row.isDivider,
               'is-fault': row.isFault,
               'is-bottleneck': row.isBottleneck,
+              'is-highlighted': isRowHighlighted(row),
             }"
           >
             <div class="gb-label" :title="row.tooltip">
               <div class="gb-label-main">
+                <MesIcon
+                  v-if="row.iconType === 'loom'"
+                  name="loom"
+                  :size="14"
+                  :class="row.iconClass"
+                />
+                <MesIcon
+                  v-else-if="row.iconType === 'agv'"
+                  name="agv"
+                  :size="14"
+                  class="icon-muted"
+                />
+                <MesIcon
+                  v-else-if="row.iconType === 'swatch'"
+                  name="swatch"
+                  :size="13"
+                  :color-group="row.colorGroup"
+                />
                 <span class="gb-res-name">{{ row.name }}</span>
                 <span
                   v-if="row.badge"
                   class="gb-res-badge"
                   :class="row.badgeClass"
-                >{{ row.badge }}</span>
+                >
+                  <el-icon v-if="row.badgeIcon === 'fault'" :size="11" class="gb-badge-ico"><WarningFilled /></el-icon>
+                  <el-icon v-else-if="row.badgeIcon === 'warn'" :size="11" class="gb-badge-ico"><Warning /></el-icon>
+                  {{ row.badge }}
+                </span>
               </div>
               <span class="gb-res-dur">{{ row.durText }}</span>
             </div>
 
             <div class="gb-lane" :style="{ width: `${timelineWidthPx}px` }">
-              <!-- Order span guide line -->
               <div
                 v-if="row.spanGuide"
                 class="gb-span-guide"
                 :style="{ left: `${row.spanGuide.left}px`, width: `${row.spanGuide.width}px` }"
               ></div>
 
-              <!-- Bars -->
               <button
                 v-for="bar in row.bars"
                 :key="bar.id"
                 type="button"
                 class="gb-bar"
-                :class="bar.barClass"
+                :class="[
+                  bar.barClass,
+                  {
+                    'is-order-hl': highlightOrderCode && bar.orderCode === highlightOrderCode,
+                    'is-dimmed': highlightOrderCode && bar.orderCode !== highlightOrderCode,
+                    'is-draggable': editMode && viewMode === 'machine' && bar.kind === 'op' && !bar.isFrozen,
+                    'is-dragging': dragState && dragState.bar.id === bar.id,
+                  },
+                ]"
                 :style="bar.style"
                 @mouseenter="onBarEnter($event, bar)"
                 @mousemove="onBarMove($event)"
                 @mouseleave="onBarLeave"
-                @click="openDetail(bar)"
+                @pointerdown="onBarPointerDown($event, bar)"
+                @click="onBarClick(bar)"
               >
+                <el-icon v-if="bar.showLockIcon" :size="11" class="gb-lock-ico"><Lock /></el-icon>
                 <span v-if="bar.displayText" class="gb-bar-text">{{ bar.displayText }}</span>
               </button>
 
-              <!-- Order due_date marker -->
+              <!-- 拖拽实时预览框 -->
+              <div
+                v-if="dragState && row.machineId === dragState.targetMachineId"
+                class="gb-drag-ghost"
+                :style="{
+                  left: `${dragState.targetStart * pxPerMin}px`,
+                  width: `${Math.max(12, dragState.duration * pxPerMin)}px`,
+                }"
+              >
+                <span>M{{ dragState.targetMachineId }} · {{ minToClock(dragState.targetStart) }}</span>
+              </div>
+
               <div
                 v-if="row.dueMarker"
                 class="gb-due-marker"
@@ -157,11 +231,7 @@
     <div v-else class="gb-empty">暂无排产数据</div>
 
     <!-- Viewport-clamped Hover Tooltip -->
-    <div
-      v-if="hoverBar"
-      class="gb-tooltip"
-      :style="tooltipStyle"
-    >
+    <div v-if="hoverBar && !dragState" class="gb-tooltip" :style="tooltipStyle">
       <div class="gb-tt-title">{{ hoverBar.detailTitle }}</div>
       <div v-if="hoverBar.orderCode">工单：{{ hoverBar.orderCode }}</div>
       <div>资源：{{ hoverBar.resourceName }}</div>
@@ -172,7 +242,7 @@
       <div v-if="hoverBar.isFrozen" class="gb-tt-flag">已锁定任务</div>
     </div>
 
-    <el-drawer v-model="detailOpen" :title="selectedTask?.detailTitle || '任务详情'" size="360px">
+    <el-drawer v-model="detailOpen" :title="selectedTask?.detailTitle || '任务详情'" size="380px">
       <el-descriptions v-if="selectedTask" :column="1" border size="small">
         <el-descriptions-item label="类型">{{ selectedTask.kindLabel }}</el-descriptions-item>
         <el-descriptions-item label="工单">{{ selectedTask.orderCode || '-' }}</el-descriptions-item>
@@ -189,18 +259,57 @@
         <el-descriptions-item label="关键路径">{{ selectedTask.isCritical ? '是' : '否' }}</el-descriptions-item>
         <el-descriptions-item v-if="selectedTask.isFrozen" label="状态">已锁定</el-descriptions-item>
       </el-descriptions>
+
+      <div
+        v-if="selectedTask && editable && selectedTask.kind === 'op' && !selectedTask.isFrozen"
+        class="gb-reassign-box"
+      >
+        <div class="gb-reassign-title">人工改派机台与开工时刻</div>
+        <el-form label-position="top" size="small">
+          <el-form-item label="目标机台（仅列出工艺候选且在线机台）">
+            <el-select v-model="reassignForm.target_machine_id" style="width: 100%;">
+              <el-option
+                v-for="opt in candidateMachineOptions"
+                :key="opt.machine_id"
+                :label="opt.label"
+                :value="opt.machine_id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="`开工时刻（分钟，对应挂钟 ${minToClock(reassignForm.target_start_time)}）`">
+            <el-input-number
+              v-model="reassignForm.target_start_time"
+              :min="0"
+              :step="5"
+              style="width: 100%;"
+            />
+          </el-form-item>
+          <el-button type="primary" size="small" :loading="reassigning" @click="submitDrawerReassign">
+            应用改派
+          </el-button>
+        </el-form>
+      </div>
     </el-drawer>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { Lock, Rank, Warning, WarningFilled } from '@element-plus/icons-vue'
 import { ORDER_PALETTE, energyToKwh, minToClock, store, touTierForHour } from '../store'
+import MesIcon from './MesIcon.vue'
 
 const props = defineProps({
   solution: { type: Object, default: null },
   height: { type: String, default: '360px' },
+  orders: { type: Array, default: () => [] },
+  editable: { type: Boolean, default: false },
+  reassigning: { type: Boolean, default: false },
+  highlightMachineId: { type: Number, default: null },
+  highlightOrderCode: { type: String, default: '' },
 })
+
+const emit = defineEmits(['reassign', 'clear-highlight'])
 
 const LABEL_COL_W = 248
 
@@ -211,20 +320,34 @@ const ZOOM_OPTIONS = [
   { value: '2h', label: '2小时', pxPerMin: 0.9, minorStep: 60, majorStep: 120 },
 ]
 
+const scrollContainerRef = ref(null)
+const bodyRef = ref(null)
 const viewMode = ref('machine')
 const zoomLevel = ref('1h')
+const editMode = ref(false)
 const detailOpen = ref(false)
 const selectedTask = ref(null)
 const hoverBar = ref(null)
 const pointerX = ref(0)
 const pointerY = ref(0)
+const dragState = ref(null)
+
+const reassignForm = reactive({
+  target_machine_id: null,
+  target_start_time: 0,
+})
+
+let suppressNextClick = false
 
 const activeZoom = computed(
   () => ZOOM_OPTIONS.find((z) => z.value === zoomLevel.value) || ZOOM_OPTIONS[2]
 )
 const pxPerMin = computed(() => activeZoom.value.pxPerMin)
 
-// 估算 12px 字体下字符串像素宽度（中文略宽，宁紧勿松避免半字截断）
+const hasHighlight = computed(
+  () => Boolean(props.highlightMachineId || props.highlightOrderCode)
+)
+
 function estimateTextPx(text) {
   let w = 0
   for (const ch of String(text || '')) {
@@ -233,9 +356,8 @@ function estimateTextPx(text) {
   return w
 }
 
-function gateBarText(barPxWidth, candidates) {
-  // 左右 padding 4px*2 + 边框 1.5px*2 + 安全余量 3px = 14px
-  const avail = Math.max(0, barPxWidth - 14)
+function gateBarText(barPxWidth, candidates, extraChromePx = 0) {
+  const avail = Math.max(0, barPxWidth - 14 - extraChromePx)
   for (const txt of candidates) {
     if (!txt) continue
     if (estimateTextPx(txt) <= avail) return txt
@@ -253,7 +375,6 @@ const totalMinutes = computed(() => {
       if (due > maxEnd && due < maxEnd + 480) maxEnd = due
     }
   }
-  // 向上对齐整小时并保留 30 分钟尾白
   return Math.ceil((maxEnd + 30) / 60) * 60
 })
 
@@ -331,8 +452,9 @@ function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
     ? '#6c7a89'
     : ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length]
 
-  const candidates =
-    rawW >= 42 ? [fullText, shortText] : []
+  const showLockIcon = Boolean(ev.is_frozen) && rawW >= 54
+  const extraChrome = showLockIcon ? 14 : 0
+  const candidates = rawW >= 42 ? [fullText, shortText] : []
 
   return {
     id: `${useOrderView ? 'OOP' : 'OP'}_${ev.order_code}_${ev.op_index}`,
@@ -347,11 +469,16 @@ function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
       width: `${width}px`,
       backgroundColor: bg,
     },
-    displayText: gateBarText(rawW, candidates),
+    showLockIcon,
+    displayText: gateBarText(rawW, candidates, extraChrome),
     fullText,
     detailTitle: `${ev.order_code} OP${ev.op_index}（${ev.stage_name}）`,
     kindLabel,
     orderCode: ev.order_code,
+    opIndex: Number(ev.op_index),
+    machineId: Number(ev.machine_id),
+    startTime: start,
+    endTime: end,
     resourceName,
     tDur: Math.round(dur),
     clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
@@ -388,7 +515,7 @@ const rows = computed(() => {
             left: `${start * ppm}px`,
             width: `${Math.max(3, rawW)}px`,
           },
-          // 换型条永远不渲染文字，悬停/点击查看详情
+          showLockIcon: false,
           displayText: '',
           fullText: transLabel,
           detailTitle: `换型 ${m.name}（${transLabel}）`,
@@ -419,27 +546,25 @@ const rows = computed(() => {
         )
       }
 
-      const badge =
-        m.status === 'FAULT'
-          ? '故障'
-          : m.is_bottleneck
-            ? '瓶颈'
-            : `${m.utilization_pct}%`
-      const badgeClass =
-        m.status === 'FAULT'
-          ? 'is-danger'
-          : m.is_bottleneck
-            ? 'is-warn'
-            : 'is-muted'
+      const isFault = m.status === 'FAULT'
+      const isBottleneck = Boolean(m.is_bottleneck) && !isFault
+      const badge = isFault ? '故障' : isBottleneck ? '瓶颈' : `${m.utilization_pct}%`
+      const badgeClass = isFault ? 'is-danger' : isBottleneck ? 'is-warn' : 'is-muted'
+      const badgeIcon = isFault ? 'fault' : isBottleneck ? 'warn' : ''
+      const iconClass = isFault ? 'icon-danger' : isBottleneck ? 'icon-warn' : 'icon-muted'
 
       result.push({
         id: `M_${m.machine_id}`,
+        machineId: Number(m.machine_id),
         name: m.name,
+        iconType: 'loom',
+        iconClass,
         badge,
         badgeClass,
+        badgeIcon,
         durText: m.processing_time ? `${Math.round(m.processing_time)}分` : '-',
-        isFault: m.status === 'FAULT',
-        isBottleneck: Boolean(m.is_bottleneck) && m.status !== 'FAULT',
+        isFault,
+        isBottleneck,
         isDivider: false,
         tooltip: `${m.name}｜状态：${badge}｜加工时长：${Math.round(m.processing_time || 0)} 分钟`,
         bars,
@@ -477,7 +602,7 @@ const rows = computed(() => {
                 }
               : {}),
           },
-          // 空驶永远不写字；重载仅在宽于 36px 且估算文字放得下时显示 J{id}
+          showLockIcon: false,
           displayText: isLoad && rawW >= 36 ? gateBarText(rawW, [loadTxt]) : '',
           fullText: isLoad
             ? `重载 J${leg.job_id}-${leg.op_index} (${fromTxt}->${toTxt})`
@@ -495,9 +620,12 @@ const rows = computed(() => {
 
       result.push({
         id: `A_${a.agv_id}`,
+        machineId: null,
         name: a.name,
+        iconType: 'agv',
         badge: `${a.trips}趟`,
         badgeClass: 'is-muted',
+        badgeIcon: '',
         durText: `${Math.round(a.loaded_time || 0)}分`,
         isFault: false,
         isBottleneck: false,
@@ -521,9 +649,13 @@ const rows = computed(() => {
 
       result.push({
         id: `O_${o.order_code}`,
+        orderCode: o.order_code,
         name: o.order_code,
+        iconType: 'swatch',
+        colorGroup: o.color_group || 'MEDIUM',
         badge: isLate ? `延期+${Math.round(o.delay || 0)}` : '准时',
         badgeClass: isLate ? 'is-danger' : 'is-success',
+        badgeIcon: isLate ? 'warn' : '',
         durText: `${Math.round(o.processing_time || 0)}分`,
         isFault: isLate,
         isBottleneck: false,
@@ -548,6 +680,42 @@ const rows = computed(() => {
 
   return result
 })
+
+const candidateMachineOptions = computed(() => {
+  const t = selectedTask.value
+  if (!t || t.kind !== 'op') return []
+  const machineStats = props.solution?.machine_stats || []
+  const msById = new Map(machineStats.map((m) => [Number(m.machine_id), m]))
+  const order = (props.orders || []).find((o) => o.order_code === t.orderCode)
+  const opSpec = order?.operations?.find((op) => Number(op.op_index) === Number(t.opIndex))
+  if (opSpec?.options?.length) {
+    return opSpec.options
+      .filter((opt) => {
+        const ms = msById.get(Number(opt.machine_id))
+        return !ms || ms.status !== 'FAULT'
+      })
+      .map((opt) => {
+        const ms = msById.get(Number(opt.machine_id))
+        return {
+          machine_id: Number(opt.machine_id),
+          label: `${ms?.name || 'M' + opt.machine_id}（${opt.processing_time} 分 / ${opt.processing_power} kW）`,
+        }
+      })
+  }
+  return machineStats
+    .filter((m) => m.status !== 'FAULT')
+    .map((m) => ({ machine_id: Number(m.machine_id), label: m.name }))
+})
+
+function isRowHighlighted(row) {
+  if (viewMode.value === 'machine' && props.highlightMachineId) {
+    return Number(row.machineId) === Number(props.highlightMachineId)
+  }
+  if (viewMode.value === 'order' && props.highlightOrderCode) {
+    return row.orderCode === props.highlightOrderCode
+  }
+  return false
+}
 
 const tooltipStyle = computed(() => {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
@@ -576,8 +744,124 @@ function onBarLeave() {
   hoverBar.value = null
 }
 
-function openDetail(bar) {
+function onBarClick(bar) {
+  if (suppressNextClick) {
+    suppressNextClick = false
+    return
+  }
   selectedTask.value = bar
+  if (bar.kind === 'op' && !bar.isFrozen) {
+    reassignForm.target_machine_id = bar.machineId
+    reassignForm.target_start_time = Math.round(bar.startTime)
+  }
   detailOpen.value = true
 }
+
+function submitDrawerReassign() {
+  const t = selectedTask.value
+  if (!t || !reassignForm.target_machine_id) return
+  emit('reassign', {
+    order_code: t.orderCode,
+    op_index: t.opIndex,
+    target_machine_id: Number(reassignForm.target_machine_id),
+    target_start_time: Number(reassignForm.target_start_time),
+  })
+  detailOpen.value = false
+}
+
+// 拖拽改派（5 分钟吸附 + 实时预览框）
+let dragStartX = 0
+let dragStartY = 0
+let dragOriginStart = 0
+let dragMoved = false
+let dragActiveBar = null
+
+function onBarPointerDown(e, bar) {
+  if (!props.editable || !editMode.value || viewMode.value !== 'machine') return
+  if (bar.kind !== 'op' || bar.isFrozen || e.button !== 0) return
+  dragStartX = e.clientX
+  dragStartY = e.clientY
+  dragOriginStart = bar.startTime
+  dragMoved = false
+  dragActiveBar = bar
+  window.addEventListener('pointermove', onWindowPointerMove)
+  window.addEventListener('pointerup', onWindowPointerUp)
+}
+
+function onWindowPointerMove(e) {
+  if (!dragActiveBar) return
+  const dx = e.clientX - dragStartX
+  const dy = e.clientY - dragStartY
+  if (!dragMoved && Math.hypot(dx, dy) <= 4) return
+  dragMoved = true
+  hoverBar.value = null
+
+  const deltaMin = dx / pxPerMin.value
+  const targetStart = Math.max(0, Math.round((dragOriginStart + deltaMin) / 5) * 5)
+
+  let targetMachineId = dragActiveBar.machineId
+  if (bodyRef.value) {
+    const rowEls = bodyRef.value.querySelectorAll('.gb-row[data-machine-id]')
+    for (const el of rowEls) {
+      const midStr = el.getAttribute('data-machine-id')
+      if (!midStr) continue
+      const rect = el.getBoundingClientRect()
+      if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        targetMachineId = Number(midStr)
+        break
+      }
+    }
+  }
+
+  dragState.value = {
+    bar: dragActiveBar,
+    duration: Math.max(1, dragActiveBar.endTime - dragActiveBar.startTime),
+    targetMachineId,
+    targetStart,
+  }
+}
+
+function onWindowPointerUp() {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  if (dragMoved && dragState.value) {
+    suppressNextClick = true
+    const { bar, targetMachineId, targetStart } = dragState.value
+    if (
+      targetMachineId !== bar.machineId ||
+      Math.abs(targetStart - bar.startTime) >= 1
+    ) {
+      emit('reassign', {
+        order_code: bar.orderCode,
+        op_index: bar.opIndex,
+        target_machine_id: targetMachineId,
+        target_start_time: targetStart,
+      })
+    }
+  }
+  dragState.value = null
+  dragActiveBar = null
+  dragMoved = false
+}
+
+watch(
+  () => [props.highlightMachineId, props.highlightOrderCode],
+  async ([mid, oc]) => {
+    if (!mid && !oc) return
+    await nextTick()
+    if (!bodyRef.value) return
+    if (mid && viewMode.value === 'machine') {
+      const el = bodyRef.value.querySelector(`[data-row-id="M_${mid}"]`)
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    } else if (oc && viewMode.value === 'order') {
+      const el = bodyRef.value.querySelector(`[data-row-id="O_${oc}"]`)
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+)
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+})
 </script>

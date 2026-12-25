@@ -2,9 +2,9 @@
   <div class="sap-section-pad">
     <div class="sap-toolbar" style="border: none; padding: 0 0 12px 0;">
       <div class="sap-toolbar-group">
-        <el-button type="primary" size="small" @click="openCreate">新建工单</el-button>
+        <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建工单</el-button>
         <el-button size="small" @click="openRush">紧急插单</el-button>
-        <el-button size="small" @click="csvOpen = true">导入 CSV</el-button>
+        <el-button size="small" :icon="Upload" @click="csvOpen = true">导入 CSV</el-button>
         <div class="sap-vrule"></div>
         <el-input v-model="keyword" size="small" placeholder="搜索工单号 / 面料" clearable style="width: 175px;" />
         <el-select v-model="statusFilter" size="small" placeholder="状态" clearable style="width: 105px;">
@@ -44,36 +44,33 @@
       <el-table-column prop="batch_meters" label="批量 (米)" width="95" align="right" />
       <el-table-column prop="op_count" label="工序" width="75" align="center" />
       <el-table-column prop="due_date" label="交期 (min)" width="105" align="right" />
-      <el-table-column label="优先级" width="85" align="center">
+      <el-table-column label="优先级" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="statusTagMeta(row.priority).type" size="small" effect="plain">
-            {{ statusTagMeta(row.priority).text }}
+            <span style="display:inline-flex;align-items:center;gap:3px;">
+              <el-icon v-if="row.priority === 'URGENT' || row.priority === 'VIP'" :size="11"><Top /></el-icon>
+              {{ statusTagMeta(row.priority).text }}
+            </span>
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="色系" width="82" align="center">
+      <el-table-column label="色系" width="84" align="center">
         <template #default="{ row }">
-          <span
-            style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px;"
-          >
-            <i
-              :style="{
-                width: '10px',
-                height: '10px',
-                borderRadius: '2px',
-                display: 'inline-block',
-                background: colorGroupMeta(row.color_group).color,
-                border: `1px solid ${colorGroupMeta(row.color_group).border}`,
-              }"
-            ></i>
+          <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px;">
+            <MesIcon name="swatch" :size="13" :color-group="row.color_group" />
             {{ colorGroupMeta(row.color_group).text }}
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="物料齐套" width="95" align="center">
+      <el-table-column label="物料齐套" width="108" align="center">
         <template #default="{ row }">
           <el-tag :type="materialTagMeta(row.material_status).type" size="small" effect="plain">
-            {{ materialTagMeta(row.material_status).text }}
+            <span style="display:inline-flex;align-items:center;gap:3px;">
+              <el-icon v-if="row.material_status === 'READY'" :size="12"><CircleCheckFilled /></el-icon>
+              <el-icon v-else-if="row.material_status === 'SHORTAGE'" :size="12"><CircleCloseFilled /></el-icon>
+              <el-icon v-else :size="12"><Warning /></el-icon>
+              {{ materialTagMeta(row.material_status).text }}
+            </span>
           </el-tag>
         </template>
       </el-table-column>
@@ -84,7 +81,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="235" align="center" fixed="right">
+      <el-table-column label="操作" width="290" align="center" fixed="right">
         <template #default="{ row }">
           <el-button
             :type="row.material_status === 'SHORTAGE' ? 'success' : 'warning'"
@@ -94,6 +91,12 @@
           >
             {{ row.material_status === 'SHORTAGE' ? '确认齐套' : '标记缺料' }}
           </el-button>
+          <el-button type="primary" link size="small" @click="openTraveler(row)">
+            <span style="display:inline-flex;align-items:center;gap:3px;">
+              <MesIcon name="qr" :size="12" />
+              流转卡
+            </span>
+          </el-button>
           <el-button type="primary" link size="small" @click="openOpsDrawer(row)">工艺</el-button>
           <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
           <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
@@ -102,6 +105,7 @@
     </el-table>
 
     <OrderFormDialog v-model="dialogOpen" :is-rush="dialogRush" :order="editingOrder" @saved="reloadAll" />
+    <TravelerCardDialog v-model="travelerOpen" :order-id="travelerOrderId" />
 
     <el-dialog v-model="csvOpen" title="导入 CSV 工单" width="600px" :close-on-click-modal="false">
       <div class="sap-meta-text" style="margin-bottom: 8px;">
@@ -140,9 +144,19 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  CircleCheckFilled,
+  CircleCloseFilled,
+  Plus,
+  Top,
+  Upload,
+  Warning,
+} from '@element-plus/icons-vue'
 import { api } from '../api'
 import { bumpDataVersion, colorGroupMeta, materialTagMeta, refreshOverview, statusTagMeta, store } from '../store'
 import OrderFormDialog from '../components/OrderFormDialog.vue'
+import TravelerCardDialog from '../components/TravelerCardDialog.vue'
+import MesIcon from '../components/MesIcon.vue'
 
 const loading = ref(false)
 const loadingPreset = ref(false)
@@ -162,6 +176,9 @@ const importingCsv = ref(false)
 
 const opsDrawerOpen = ref(false)
 const drawerOrder = ref(null)
+
+const travelerOpen = ref(false)
+const travelerOrderId = ref(null)
 
 const filteredOrders = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -193,6 +210,7 @@ function openCreate() { editingOrder.value = null; dialogRush.value = false; dia
 function openRush() { editingOrder.value = null; dialogRush.value = true; dialogOpen.value = true }
 function openEdit(row) { editingOrder.value = row; dialogRush.value = Boolean(row.is_rush); dialogOpen.value = true }
 function openOpsDrawer(row) { drawerOrder.value = row; opsDrawerOpen.value = true }
+function openTraveler(row) { travelerOrderId.value = row.id; travelerOpen.value = true }
 
 async function toggleMaterial(row) {
   if (row.material_status === 'SHORTAGE') {

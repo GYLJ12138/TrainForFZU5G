@@ -3,7 +3,7 @@
     <!-- 车间业务排产工具栏（零学术术语） -->
     <div class="sap-toolbar">
       <div class="sap-toolbar-group">
-        <el-button type="primary" size="small" :loading="solving" @click="startAutoSchedule">
+        <el-button type="primary" size="small" :icon="VideoPlay" :loading="solving" @click="startAutoSchedule">
           一键智能排产
         </el-button>
         <el-checkbox v-model="respectLocked" size="small">保留已开工工序</el-checkbox>
@@ -39,6 +39,7 @@
         </div>
         <el-button
           size="small"
+          :icon="Promotion"
           :disabled="!activeSol"
           :loading="publishing"
           @click="handlePublish"
@@ -47,6 +48,7 @@
         </el-button>
         <el-button
           size="small"
+          :icon="Download"
           :disabled="!activeSol"
           :loading="exporting"
           @click="handleExportGantt"
@@ -96,8 +98,19 @@
       </div>
     </div>
 
-    <!-- 全宽排产甘特图 -->
-    <GanttPanel v-if="activeSol" :solution="activeSol" height="315px" />
+    <!-- 全宽排产甘特图（支持语义图标、主从联动高亮与人工微调改派） -->
+    <GanttPanel
+      v-if="activeSol"
+      :solution="activeSol"
+      :orders="allOrders"
+      :editable="true"
+      :reassigning="reassigning"
+      :highlight-machine-id="highlightMachineId"
+      :highlight-order-code="highlightOrderCode"
+      height="315px"
+      @reassign="handleReassign"
+      @clear-highlight="clearHighlight"
+    />
 
     <div v-else class="sap-section-pad" style="padding: 48px 24px; text-align: center;">
       <p style="font-size: 14px; font-weight: 600; margin: 0 0 12px;">当前尚无排产计划</p>
@@ -213,8 +226,16 @@
             <div ref="utilChartRef" style="height: 175px; width: 100%;"></div>
           </el-col>
           <el-col :xs="24" :lg="13">
-            <el-table :data="machineLoadRows" border size="small" max-height="175">
-              <el-table-column prop="name" label="机台" min-width="140" />
+            <el-table
+              :data="machineLoadRows"
+              border
+              size="small"
+              max-height="175"
+              highlight-current-row
+              style="cursor: pointer;"
+              @row-click="handleMachineRowClick"
+            >
+              <el-table-column prop="name" label="机台（点击定位甘特图）" min-width="150" />
               <el-table-column prop="utilText" label="负荷率" width="76" align="right" />
               <el-table-column prop="processing_time" label="加工(分)" width="82" align="right" />
               <el-table-column prop="changeover_time" label="换款(分)" width="82" align="right" />
@@ -227,7 +248,15 @@
 
       <!-- Tab 3: 交期风险与异常处理 -->
       <div v-show="dockTab === 'risk'" class="sap-dock-body">
-        <el-table v-if="riskItems.length" :data="riskItems" border size="small" max-height="200">
+        <el-table
+          v-if="riskItems.length"
+          :data="riskItems"
+          border
+          size="small"
+          max-height="200"
+          style="cursor: pointer;"
+          @row-click="handleRiskRowClick"
+        >
           <el-table-column prop="severity" label="级别" width="80" align="center">
             <template #default="{ row }">
               <el-tag :type="row.severity === '严重' ? 'danger' : 'warning'" size="small">
@@ -263,6 +292,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
+import { Download, Promotion, VideoPlay } from '@element-plus/icons-vue'
 import { api } from '../api'
 import {
   bumpDataVersion,
@@ -279,7 +309,12 @@ const respectLocked = ref(true)
 const solving = ref(false)
 const publishing = ref(false)
 const exporting = ref(false)
+const reassigning = ref(false)
 const progressPct = ref(0)
+
+const allOrders = ref([])
+const highlightMachineId = ref(null)
+const highlightOrderCode = ref('')
 
 const historyRuns = ref([])
 const selectedRunId = ref('')
@@ -387,6 +422,7 @@ const riskItems = computed(() => {
       severity: '严重',
       category: '机台故障',
       target: `${fm.code} ${fm.name}`,
+      machineId: Number(fm.machine_id),
       message: fm.note || '机台停机，待执行派工已暂停',
       action: 'pod',
       actionLabel: '去工位处理',
@@ -437,6 +473,7 @@ const riskItems = computed(() => {
         severity: '警告',
         category: '交期延误',
         target: o.order_code,
+        orderCode: o.order_code,
         message: `预计 ${minToClock(o.completion_time, true)} 完工，晚于交期 ${minToClock(o.due_date, true)}`,
         action: 'orders',
         actionLabel: '调整交期',
@@ -629,15 +666,68 @@ watch(
   { immediate: true }
 )
 
-watch(() => store.dataVersion, () => loadHistory(false))
+async function loadOrders() {
+  try {
+    allOrders.value = (await api.listOrders()).orders || []
+  } catch {
+    allOrders.value = []
+  }
+}
+
+function handleMachineRowClick(row) {
+  highlightOrderCode.value = ''
+  highlightMachineId.value = Number(row.machine_id)
+}
+
+function handleRiskRowClick(row) {
+  if (row.machineId) {
+    highlightOrderCode.value = ''
+    highlightMachineId.value = Number(row.machineId)
+  } else if (row.orderCode) {
+    highlightMachineId.value = null
+    highlightOrderCode.value = row.orderCode
+  }
+}
+
+function clearHighlight() {
+  highlightMachineId.value = null
+  highlightOrderCode.value = ''
+}
+
+async function handleReassign(payload) {
+  if (!activeRun.value) return
+  reassigning.value = true
+  try {
+    const res = await api.reassignScheduleOp(activeRun.value.run_id, {
+      solution_idx: selectedSolIdx.value,
+      ...payload,
+    })
+    if (activeRun.value.solutions && res.solution) {
+      activeRun.value.solutions[res.solution_idx] = res.solution
+    }
+    await refreshOverview()
+    bumpDataVersion()
+    ElMessage.success(`已调整 ${payload.order_code}-OP${payload.op_index} 至 M${payload.target_machine_id}`)
+    if (dockTab.value === 'load') {
+      await nextTick()
+      renderUtilChart()
+    }
+  } catch (e) {
+    ElMessage.error(`改派被拦截：${e.message}`)
+  } finally {
+    reassigning.value = false
+  }
+}
+
+watch(() => store.dataVersion, () => { loadHistory(false); loadOrders() })
 
 onMounted(async () => {
-  await Promise.all([refreshOverview(), loadHistory(true)])
+  await Promise.all([refreshOverview(), loadHistory(true), loadOrders()])
   window.addEventListener('resize', () => utilChart?.resize())
 })
 
 onActivated(async () => {
-  await loadHistory(false)
+  await Promise.all([loadHistory(false), loadOrders()])
   await nextTick()
   if (dockTab.value === 'load') utilChart?.resize()
 })

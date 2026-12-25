@@ -16,9 +16,39 @@ export const ORDER_PALETTE = [
   '#8A6D3B', '#4B77BE', '#3F888F', '#8E5B52', '#527A4C',
 ]
 
+export const ROLES = [
+  { key: 'planner', label: '排产员' },
+  { key: 'operator', label: '车间机台长' },
+  { key: 'admin', label: '系统管理员' },
+]
+
+function detectInitialRole() {
+  if (typeof window === 'undefined') return 'planner'
+  const qsRole = new URLSearchParams(window.location.search).get('role')
+  if (qsRole && ROLES.some((r) => r.key === qsRole)) return qsRole
+  const saved = window.localStorage.getItem('mes_role')
+  return saved && ROLES.some((r) => r.key === saved) ? saved : 'planner'
+}
+
+function detectInitialTouch(role) {
+  if (typeof window === 'undefined') return false
+  const qsTouch = new URLSearchParams(window.location.search).get('touch')
+  if (qsTouch === '1') return true
+  if (qsTouch === '0') return false
+  const saved = window.localStorage.getItem('mes_touch')
+  if (saved === '1') return true
+  if (saved === '0') return false
+  return role === 'operator'
+}
+
+const initialRole = detectInitialRole()
+const initialTouch = detectInitialTouch(initialRole)
+
 export const store = reactive({
-  activeView: 'sequencer',
+  activeView: initialRole === 'operator' ? 'pod' : 'sequencer',
   requestedDockTab: '',
+  role: initialRole,
+  touchMode: initialTouch,
   overview: null,
   alerts: {
     needs_reschedule: false,
@@ -31,8 +61,39 @@ export const store = reactive({
   },
   showRushDialog: false,
   showBigscreen: false,
+  showLanDialog: false,
   dataVersion: 0,
 })
+
+export function visibleWorkspaces() {
+  if (store.role === 'operator') {
+    return WORKSPACES.filter((w) => w.key === 'pod' || w.key === 'orders')
+  }
+  return WORKSPACES
+}
+
+export function canAccessEngine() {
+  return store.role !== 'operator'
+}
+
+export function setRole(role) {
+  if (!ROLES.some((r) => r.key === role)) return
+  store.role = role
+  if (typeof window !== 'undefined') window.localStorage.setItem('mes_role', role)
+  if (role === 'operator') {
+    setTouchMode(true)
+    if (!visibleWorkspaces().some((w) => w.key === store.activeView)) {
+      store.activeView = 'pod'
+    }
+  } else {
+    setTouchMode(false)
+  }
+}
+
+export function setTouchMode(enabled) {
+  store.touchMode = Boolean(enabled)
+  if (typeof window !== 'undefined') window.localStorage.setItem('mes_touch', enabled ? '1' : '0')
+}
 
 // 将求解器分钟数（以车间开班时刻为起点）换算为挂钟时刻
 export function minToClock(minutes, withDay = false) {
@@ -96,7 +157,8 @@ export function energyToRmb(rawEnergy) {
 }
 
 export function navigateTo(view, dockTab = '') {
-  if (view !== 'engine' && !WORKSPACES.some((w) => w.key === view)) return
+  if (view === 'engine' && !canAccessEngine()) return
+  if (view !== 'engine' && !visibleWorkspaces().some((w) => w.key === view)) return
   store.activeView = view
   if (dockTab) store.requestedDockTab = dockTab
 }

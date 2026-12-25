@@ -57,6 +57,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ material_status: materialStatus, material_note: materialNote }),
     }),
+  getOrderTravelerCard: (orderId) => request(`/api/mes/orders/${orderId}/traveler-card`),
+  getNetworkInfo: () => request('/api/mes/network-info'),
   importOrdersCsv: (csvText) =>
     request('/api/mes/orders/import-csv', {
       method: 'POST',
@@ -72,6 +74,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ solution_idx: solutionIdx }),
     }),
+  reassignScheduleOp: (runId, payload) =>
+    request(`/api/mes/schedules/${runId}/reassign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   listDispatch: (params = {}) => {
     const qs = new URLSearchParams()
@@ -80,11 +87,13 @@ export const api = {
     })
     return request(`/api/mes/dispatch?${qs.toString()}`)
   },
-  dispatchAction: (taskId, action, note = '') =>
-    request(`/api/mes/dispatch/${taskId}/action`, {
+  dispatchAction: (taskId, action, payload = '') => {
+    const body = typeof payload === 'string' ? { action, note: payload } : { action, ...payload }
+    return request(`/api/mes/dispatch/${taskId}/action`, {
       method: 'POST',
-      body: JSON.stringify({ action, note }),
-    }),
+      body: JSON.stringify(body),
+    })
+  },
 
   exportGantt300Dpi: (payload = {}) =>
     request('/api/mes/export/gantt-300dpi', {

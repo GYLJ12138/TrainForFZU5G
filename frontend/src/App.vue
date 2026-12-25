@@ -1,5 +1,5 @@
 <template>
-  <div class="sap-shell">
+  <div class="sap-shell" :class="{ 'is-touch-mode': store.touchMode }">
     <header class="sap-shellbar">
       <div class="sap-shell-left">
         <div class="sap-brand">
@@ -14,7 +14,7 @@
 
         <nav class="sap-nav" aria-label="主导航">
           <button
-            v-for="ws in WORKSPACES"
+            v-for="ws in navWorkspaces"
             :key="ws.key"
             type="button"
             class="sap-nav-item"
@@ -34,17 +34,31 @@
 
       <div class="sap-shell-right">
         <button
-          v-if="store.alerts.needs_reschedule"
+          v-if="store.alerts.needs_reschedule && store.role !== 'operator'"
           type="button"
           class="sap-alarm-link"
           @click="navigateTo('sequencer', 'risk')"
         >
+          <el-icon :size="13"><WarningFilled /></el-icon>
           异常提醒 ({{ store.alerts.reasons?.length || 1 }})
         </button>
         <span class="sap-meta-text">{{ store.overview?.settings?.active_preset || '' }}</span>
-        <el-button size="small" @click="store.showRushDialog = true">紧急插单</el-button>
-        <el-button size="small" text @click="store.showBigscreen = true">大屏</el-button>
         <el-button
+          v-if="store.role !== 'operator'"
+          size="small"
+          :icon="Plus"
+          @click="store.showRushDialog = true"
+        >
+          紧急插单
+        </el-button>
+        <el-button size="small" text :icon="Cellphone" title="平板扫码入口" @click="openLanDialog">
+          平板
+        </el-button>
+        <el-button size="small" text :icon="FullScreen" @click="store.showBigscreen = true">
+          大屏
+        </el-button>
+        <el-button
+          v-if="showEngineEntry"
           size="small"
           text
           :type="store.activeView === 'engine' ? 'primary' : ''"
@@ -52,6 +66,25 @@
         >
           算法引擎
         </el-button>
+
+        <el-dropdown trigger="click" @command="handleRoleChange">
+          <el-button size="small" text :icon="User" class="sap-role-btn">
+            {{ currentRoleLabel }}
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-for="r in ROLES"
+                :key="r.key"
+                :command="r.key"
+                :disabled="store.role === r.key"
+              >
+                {{ r.label }}{{ store.role === r.key ? '（当前）' : '' }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
         <el-button size="small" text :icon="Refresh" title="刷新" @click="handleRefresh" />
       </div>
     </header>
@@ -69,14 +102,40 @@
     />
 
     <BigscreenOverlay v-if="store.showBigscreen" @close="store.showBigscreen = false" />
+
+    <el-dialog v-model="store.showLanDialog" title="现场平板扫码进入工位端" width="420px">
+      <div v-loading="lanLoading" class="lan-dialog-body">
+        <div v-if="lanQrSvg" class="lan-qr-box" v-html="lanQrSvg"></div>
+        <div class="lan-url-text">{{ lanUrl }}</div>
+        <div class="sap-meta-text" style="text-align: center; line-height: 1.6;">
+          使用同一局域网平板扫码即可直达「车间工位（触控模式）」。<br />
+          启动局域网服务命令：<code>python scripts/run_dashboard.py --lan</code>
+        </div>
+      </div>
+      <template #footer>
+        <el-button size="small" @click="copyLanUrl">复制地址</el-button>
+        <el-button size="small" type="primary" @click="store.showLanDialog = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import QRCode from 'qrcode'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
-import { WORKSPACES, bumpDataVersion, navigateTo, refreshOverview, store } from './store'
+import { Cellphone, FullScreen, Plus, Refresh, User, WarningFilled } from '@element-plus/icons-vue'
+import { api } from './api'
+import {
+  ROLES,
+  bumpDataVersion,
+  canAccessEngine,
+  navigateTo,
+  refreshOverview,
+  setRole,
+  store,
+  visibleWorkspaces,
+} from './store'
 import OrderFormDialog from './components/OrderFormDialog.vue'
 import BigscreenOverlay from './components/BigscreenOverlay.vue'
 import SequencerView from './views/SequencerView.vue'
@@ -95,7 +154,51 @@ const VIEW_MAP = {
   engine: EngineLabView,
 }
 
+const navWorkspaces = computed(() => visibleWorkspaces())
+const showEngineEntry = computed(() => canAccessEngine())
+const currentRoleLabel = computed(
+  () => ROLES.find((r) => r.key === store.role)?.label || '排产员'
+)
 const currentViewComponent = computed(() => VIEW_MAP[store.activeView] || SequencerView)
+
+const lanLoading = ref(false)
+const lanUrl = ref('')
+const lanQrSvg = ref('')
+
+function handleRoleChange(role) {
+  setRole(role)
+  const label = ROLES.find((r) => r.key === role)?.label || role
+  ElMessage.success(`已切换为「${label}」视图`)
+}
+
+async function openLanDialog() {
+  store.showLanDialog = true
+  lanLoading.value = true
+  try {
+    const info = await api.getNetworkInfo()
+    const port = window.location.port || '8050'
+    lanUrl.value = `http://${info.lan_ip}:${port}/?role=operator&touch=1`
+    lanQrSvg.value = await QRCode.toString(lanUrl.value, {
+      type: 'svg',
+      margin: 1,
+      width: 156,
+      color: { dark: '#1d2d3e', light: '#ffffff' },
+    })
+  } catch (e) {
+    ElMessage.error(`获取局域网地址失败：${e.message}`)
+  } finally {
+    lanLoading.value = false
+  }
+}
+
+async function copyLanUrl() {
+  try {
+    await navigator.clipboard.writeText(lanUrl.value)
+    ElMessage.success('已复制平板访问地址')
+  } catch {
+    ElMessage.info(lanUrl.value)
+  }
+}
 
 async function handleRefresh() {
   try {

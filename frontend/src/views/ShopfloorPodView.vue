@@ -1,6 +1,6 @@
 <template>
   <div style="display: flex; flex-direction: column; gap: 10px;">
-    <!-- 机台工位切换条 -->
+    <!-- 机台工位切换条 + 平板触控开关 -->
     <div class="sap-toolbar">
       <div class="station-pills">
         <button
@@ -19,16 +19,28 @@
           :class="{ active: selectedMachineId === m.machine_id, fault: m.status === 'FAULT' }"
           @click="selectMachine(m.machine_id)"
         >
-          <span v-if="m.status === 'FAULT'" class="station-dot"></span>
+          <el-icon v-if="m.status === 'FAULT'" :size="13" class="icon-danger"><WarningFilled /></el-icon>
+          <MesIcon v-else name="loom" :size="13" class="icon-muted" />
           {{ m.code }} {{ m.machine_type }}
         </button>
       </div>
 
-      <div v-if="selectedMachine" class="sap-toolbar-group">
+      <div class="sap-toolbar-group">
+        <el-checkbox
+          :model-value="store.touchMode"
+          size="small"
+          @change="setTouchMode"
+        >
+          平板触控模式
+        </el-checkbox>
+        <div v-if="selectedMachine" class="sap-vrule"></div>
         <el-button
+          v-if="selectedMachine"
           :type="selectedMachine.status === 'FAULT' ? 'default' : 'danger'"
           size="small"
           plain
+          :icon="WarningFilled"
+          class="pod-danger-btn"
           @click="handleToggleFault(selectedMachine)"
         >
           {{ selectedMachine.status === 'FAULT' ? '修复恢复生产' : '设备报修（模拟故障）' }}
@@ -36,12 +48,19 @@
       </div>
     </div>
 
-    <!-- 工位焦点区：当前在织 + 下一单备料与换款预告 -->
+    <!-- 工位焦点区：大热区防误触操作区 + 下一单备料与换款预告 -->
     <div v-if="selectedMachine && taskType === 'MACHINE'" class="pod-focus-grid">
       <div class="pod-card" :class="{ fault: selectedMachine.status === 'FAULT' }">
         <div class="pod-card-title">
-          <span>{{ selectedMachine.name }} · 当前工单</span>
-          <el-tag :type="selectedMachine.status === 'FAULT' ? 'danger' : statusTagMeta(currentTask?.status || 'ONLINE').type" size="small" effect="plain">
+          <span style="display:inline-flex;align-items:center;gap:5px;">
+            <MesIcon name="loom" :size="13" :class="selectedMachine.status === 'FAULT' ? 'icon-danger' : 'icon-muted'" />
+            {{ selectedMachine.name }} · 当前工单
+          </span>
+          <el-tag
+            :type="selectedMachine.status === 'FAULT' ? 'danger' : statusTagMeta(currentTask?.status || 'ONLINE').type"
+            size="small"
+            effect="plain"
+          >
             {{ selectedMachine.status === 'FAULT' ? '设备故障停机' : currentTask ? statusTagMeta(currentTask.status).text : '空闲' }}
           </el-tag>
         </div>
@@ -53,11 +72,12 @@
           <div class="pod-card-meta">
             款号 {{ currentTask.style_code || '-' }} · 计划 {{ minToClock(currentTask.planned_start) }} ~ {{ minToClock(currentTask.planned_end) }}
           </div>
-          <div style="display: flex; gap: 8px; margin-top: 4px;">
+          <div class="pod-action-row">
             <el-button
               v-if="currentTask.status === 'PENDING' || currentTask.status === 'DELAYED'"
               type="primary"
-              size="small"
+              :icon="VideoPlay"
+              class="pod-main-btn"
               :disabled="selectedMachine.status === 'FAULT'"
               @click="doAction(currentTask, 'start')"
             >
@@ -66,14 +86,24 @@
             <el-button
               v-if="currentTask.status === 'RUNNING'"
               type="success"
-              size="small"
-              @click="doAction(currentTask, 'complete')"
+              :icon="CircleCheckFilled"
+              class="pod-main-btn"
+              @click="openCompleteDialog(currentTask)"
             >
               完工报工
             </el-button>
             <el-button
+              v-if="currentTask.order_id"
+              :icon="Printer"
+              class="pod-main-btn"
+              @click="openTraveler(currentTask.order_id)"
+            >
+              打印流转卡
+            </el-button>
+            <el-button
               v-if="currentTask.status !== 'DONE' && currentTask.status !== 'BLOCKED'"
-              size="small"
+              :icon="Warning"
+              class="pod-main-btn pod-warn-btn"
               @click="doAction(currentTask, 'report_delay')"
             >
               上报异常
@@ -147,9 +177,9 @@
 
       <div style="padding: 12px 14px;">
         <el-table v-loading="loading" :data="tasks" border size="small">
-          <el-table-column prop="task_id" label="单号" width="66" align="center" />
-          <el-table-column prop="resource_name" label="机台 / 车辆" min-width="145" />
-          <el-table-column label="工单 / 工序与搬运路径" min-width="210">
+          <el-table-column prop="task_id" label="单号" width="64" align="center" />
+          <el-table-column prop="resource_name" label="机台 / 车辆" min-width="140" />
+          <el-table-column label="工单 / 工序与搬运路径" min-width="205">
             <template #default="{ row }">
               <strong>{{ row.order_code }}</strong>
               <span class="sap-meta-text" style="margin-left: 8px;">
@@ -160,21 +190,37 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="计划时段" width="125" align="center">
+          <el-table-column label="计划时段" width="120" align="center">
             <template #default="{ row }">{{ minToClock(row.planned_start) }} ~ {{ minToClock(row.planned_end) }}</template>
           </el-table-column>
-          <el-table-column label="状态" width="88" align="center">
+          <el-table-column v-if="taskType === 'MACHINE'" label="实产 / 良率" width="135" align="right">
+            <template #default="{ row }">
+              <template v-if="row.status === 'DONE' && Number(row.actual_meters || 0) > 0">
+                <span>{{ Number(row.good_meters || 0).toFixed(0) }}/{{ Number(row.actual_meters || 0).toFixed(0) }}m</span>
+                <span
+                  v-if="Number(row.defect_meters || 0) > 0"
+                  style="color:#aa0808;margin-left:5px;font-size:12px;"
+                  :title="row.defect_reason || '疵品'"
+                >
+                  疵{{ Number(row.defect_meters).toFixed(0) }}
+                </span>
+              </template>
+              <span v-else class="sap-meta-text">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="84" align="center">
             <template #default="{ row }">
               <el-tag :type="statusTagMeta(row.status).type" size="small" effect="plain">
                 {{ statusTagMeta(row.status).text }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="operator_note" label="备注" min-width="120" show-overflow-tooltip />
-          <el-table-column label="操作" width="205" align="center" fixed="right">
+          <el-table-column prop="operator_note" label="备注" min-width="110" show-overflow-tooltip />
+          <el-table-column label="操作" width="235" align="center" fixed="right">
             <template #default="{ row }">
               <el-button v-if="row.status === 'PENDING' || row.status === 'DELAYED'" type="primary" link size="small" @click="doAction(row, 'start')">开工</el-button>
-              <el-button v-if="row.status === 'RUNNING'" type="success" link size="small" @click="doAction(row, 'complete')">完工</el-button>
+              <el-button v-if="row.status === 'RUNNING'" type="success" link size="small" @click="openCompleteDialog(row)">完工</el-button>
+              <el-button v-if="row.task_type === 'MACHINE' && row.order_id" type="primary" link size="small" @click="openTraveler(row.order_id)">流转卡</el-button>
               <el-button v-if="row.status !== 'DONE'" type="info" link size="small" @click="doAction(row, 'toggle_lock')">{{ row.locked ? '解锁' : '锁定' }}</el-button>
               <el-button v-if="row.status !== 'DONE' && row.status !== 'BLOCKED'" type="warning" link size="small" @click="doAction(row, 'report_delay')">报异常</el-button>
             </template>
@@ -182,22 +228,137 @@
         </el-table>
       </div>
     </div>
+
+    <!-- 实产 / 良品 / 疵品完工报工弹窗 -->
+    <el-dialog
+      v-model="completeOpen"
+      title="完工报工（实产与质量计量）"
+      width="460px"
+      :close-on-click-modal="false"
+    >
+      <div v-if="completeTask" class="sap-meta-text" style="margin-bottom: 12px;">
+        {{ completeTask.resource_name }} · <strong>{{ completeTask.order_code }}</strong> OP{{ completeTask.op_index }}（{{ completeTask.stage_name }}）
+      </div>
+      <el-form label-position="top" size="small">
+        <el-row :gutter="12">
+          <el-col :span="8">
+            <el-form-item label="实产米数 (m)">
+              <el-input-number
+                v-model="completeForm.actual_meters"
+                :min="0"
+                :step="10"
+                style="width: 100%;"
+                @change="syncGoodFromActual"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="良品米数 (m)">
+              <el-input-number
+                v-model="completeForm.good_meters"
+                :min="0"
+                :max="completeForm.actual_meters"
+                :step="10"
+                style="width: 100%;"
+                @change="syncDefectFromGood"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="疵品米数 (m)">
+              <el-input-number
+                v-model="completeForm.defect_meters"
+                :min="0"
+                :max="completeForm.actual_meters"
+                :step="5"
+                style="width: 100%;"
+                @change="syncGoodFromDefect"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item v-if="completeForm.defect_meters > 0" label="疵品原因">
+          <el-select
+            v-model="completeForm.defect_reason"
+            filterable
+            allow-create
+            placeholder="请选择或输入疵品原因"
+            style="width: 100%;"
+          >
+            <el-option v-for="r in DEFECT_REASONS" :key="r" :label="r" :value="r" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="现场备注（可选）">
+          <el-input v-model="completeForm.note" placeholder="如：正常落布，纬密抽检合格" />
+        </el-form-item>
+        <div class="sap-meta-text">
+          当前计算良率：<strong>{{ yieldPctText }}</strong>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button size="small" @click="completeOpen = false">取消</el-button>
+        <el-button size="small" type="success" :loading="submittingComplete" @click="submitComplete">
+          确认完工报工
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <TravelerCardDialog v-model="travelerOpen" :order-id="travelerOrderId" />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  CircleCheckFilled,
+  Printer,
+  VideoPlay,
+  Warning,
+  WarningFilled,
+} from '@element-plus/icons-vue'
 import { api } from '../api'
-import { bumpDataVersion, minToClock, refreshOverview, statusTagMeta, store } from '../store'
+import {
+  bumpDataVersion,
+  minToClock,
+  refreshOverview,
+  setTouchMode,
+  statusTagMeta,
+  store,
+} from '../store'
+import MesIcon from '../components/MesIcon.vue'
+import TravelerCardDialog from '../components/TravelerCardDialog.vue'
+
+const DEFECT_REASONS = ['断经', '纬档', '色差', '污渍', '接头不良', '其他']
 
 const loading = ref(false)
 const machines = ref([])
+const ordersById = ref(new Map())
 const tasks = ref([])
 const selectedMachineId = ref(1)
 const taskType = ref('MACHINE')
 const statusFilter = ref('')
 const orderSearch = ref('')
+
+const travelerOpen = ref(false)
+const travelerOrderId = ref(null)
+
+const completeOpen = ref(false)
+const completeTask = ref(null)
+const submittingComplete = ref(false)
+const completeForm = reactive({
+  actual_meters: 0,
+  good_meters: 0,
+  defect_meters: 0,
+  defect_reason: '',
+  note: '',
+})
+
+const yieldPctText = computed(() => {
+  const a = Number(completeForm.actual_meters || 0)
+  if (a <= 0) return '-'
+  return `${((Number(completeForm.good_meters || 0) / a) * 100).toFixed(1)}%`
+})
 
 const selectedMachine = computed(() =>
   selectedMachineId.value === 'ALL'
@@ -218,8 +379,70 @@ const nextTask = computed(() => {
   return activeMachineQueue.value.find((t) => t.task_id !== currentTask.value.task_id) || null
 })
 
+function syncGoodFromActual() {
+  const a = Math.max(0, Number(completeForm.actual_meters || 0))
+  const d = Math.min(a, Math.max(0, Number(completeForm.defect_meters || 0)))
+  completeForm.defect_meters = d
+  completeForm.good_meters = Math.max(0, Number((a - d).toFixed(2)))
+}
+
+function syncDefectFromGood() {
+  const a = Math.max(0, Number(completeForm.actual_meters || 0))
+  const g = Math.min(a, Math.max(0, Number(completeForm.good_meters || 0)))
+  completeForm.good_meters = g
+  completeForm.defect_meters = Math.max(0, Number((a - g).toFixed(2)))
+}
+
+function syncGoodFromDefect() {
+  const a = Math.max(0, Number(completeForm.actual_meters || 0))
+  const d = Math.min(a, Math.max(0, Number(completeForm.defect_meters || 0)))
+  completeForm.defect_meters = d
+  completeForm.good_meters = Math.max(0, Number((a - d).toFixed(2)))
+}
+
+function openCompleteDialog(row) {
+  completeTask.value = row
+  const ord = ordersById.value.get(Number(row.order_id))
+  const presetMeters = Number(ord?.batch_meters || 0)
+  completeForm.actual_meters = presetMeters
+  completeForm.good_meters = presetMeters
+  completeForm.defect_meters = 0
+  completeForm.defect_reason = ''
+  completeForm.note = ''
+  completeOpen.value = true
+}
+
+async function submitComplete() {
+  if (!completeTask.value) return
+  submittingComplete.value = true
+  try {
+    await api.dispatchAction(completeTask.value.task_id, 'complete', {
+      actual_meters: completeForm.actual_meters,
+      good_meters: completeForm.good_meters,
+      defect_meters: completeForm.defect_meters,
+      defect_reason: completeForm.defect_reason,
+      note: completeForm.note,
+    })
+    ElMessage.success('完工报工与质量数据已保存')
+    completeOpen.value = false
+    await Promise.all([fetchTasks(), refreshOverview()])
+    bumpDataVersion()
+  } catch (e) {
+    ElMessage.error(e.message)
+  } finally {
+    submittingComplete.value = false
+  }
+}
+
+function openTraveler(orderId) {
+  travelerOrderId.value = Number(orderId)
+  travelerOpen.value = true
+}
+
 async function fetchMachines() {
-  machines.value = (await api.getWorkshop()).machines
+  const [ws, ordRes] = await Promise.all([api.getWorkshop(), api.listOrders()])
+  machines.value = ws.machines
+  ordersById.value = new Map((ordRes.orders || []).map((o) => [Number(o.id), o]))
   if (selectedMachineId.value !== 'ALL' && !machines.value.some((m) => m.machine_id === selectedMachineId.value)) {
     selectedMachineId.value = machines.value[0]?.machine_id ?? 'ALL'
   }
@@ -281,7 +504,7 @@ async function doAction(row, action) {
     }
   }
   try {
-    await api.dispatchAction(row.task_id, action, note)
+    await api.dispatchAction(row.task_id, action, { note })
     ElMessage.success('报工已保存')
     await Promise.all([fetchTasks(), refreshOverview()])
     bumpDataVersion()

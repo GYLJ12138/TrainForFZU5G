@@ -9,6 +9,7 @@ MES 2.0 增强（不改动 src/ 论文基准代码，保持科研可复现性）
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -818,3 +819,292 @@ def run_live_schedule(
     except Exception as exc:
         mes_db.fail_schedule_run(run_id, str(exc), db_path=db_path)
         raise
+
+
+def reassign_schedule_operation(
+    run_id: str,
+    solution_idx: int,
+    order_code: str,
+    op_index: int,
+    target_machine_id: int,
+    target_start_time: float,
+    db_path: Optional[Path | str] = None,
+) -> Dict[str, Any]:
+    """
+    甘特图人工改派与拖拽微调（五重硬约束校验 + 指标重算 + 派工单同步）：
+    1. 冻结/锁定拦截；
+    2. 目标机台可用性与非故障校验；
+    3. 工艺路线候选机台可行性校验；
+    4. 同工单前后道工序先后顺序约束；
+    5. 目标机台时间零重叠校验。
+    """
+    run = mes_db.get_schedule_run(run_id, db_path=db_path)
+    sols = run.get("solutions") or []
+    if not sols:
+        raise ValueError(f"排产批次 {run_id} 不含任何方案")
+    idx = max(0, min(len(sols) - 1, int(solution_idx)))
+    sol = copy.deepcopy(sols[idx])
+
+    target_mid = int(target_machine_id)
+    target_op_idx = int(op_index)
+
+    ev = next(
+        (
+            e
+            for e in sol.get("op_events", [])
+            if e.get("order_code") == order_code and int(e.get("op_index", -1)) == target_op_idx
+        ),
+        None,
+    )
+    if ev is None:
+        raise ValueError(f"未在当前方案中找到 {order_code}-OP{target_op_idx}")
+
+    # 1. 冻结拦截
+    if ev.get("is_frozen"):
+        raise ValueError("该工序已开工/完工或锁定，禁止拖拽改派")
+
+    settings = mes_db.get_settings(db_path)
+    machines_db = mes_db.list_machines(db_path)
+    agvs_db = mes_db.list_agvs(db_path)
+    orders_db = mes_db.list_orders(db_path)
+    machines_by_id = {int(m["machine_id"]): m for m in machines_db}
+    agvs_by_id = {int(a["agv_id"]): a for a in agvs_db}
+    orders_by_code = {o["order_code"]: o for o in orders_db}
+
+    # 2. 机台可用性
+    target_m = machines_by_id.get(target_mid)
+    if target_m is None:
+        raise ValueError(f"目标机台 M{target_mid} 不存在")
+    if target_m.get("status") == "FAULT":
+        raise ValueError(f"目标机台 M{target_mid} 当前处于故障状态，禁止改派")
+
+    # 3. 工艺路线可行性
+    order_db = orders_by_code.get(order_code)
+    if order_db is None:
+        raise ValueError(f"工单 {order_code} 不存在")
+    op_spec = next(
+        (op for op in order_db.get("operations", []) if int(op.get("op_index", -1)) == target_op_idx),
+        None,
+    )
+    if op_spec is None:
+        raise ValueError(f"工单 {order_code} 缺少工序 OP{target_op_idx} 工艺定义")
+    opt_by_mid = {int(opt["machine_id"]): opt for opt in op_spec.get("options", [])}
+    if target_mid not in opt_by_mid:
+        valid_str = "、".join(f"M{m}" for m in sorted(opt_by_mid.keys()))
+        raise ValueError(
+            f"工序 OP{target_op_idx}（{op_spec.get('stage_name', '')}）不支持改派至 M{target_mid}，工艺可选机台：{valid_str}"
+        )
+    chosen_opt = opt_by_mid[target_mid]
+    new_pt = float(chosen_opt["processing_time"])
+    new_pwr = float(chosen_opt["processing_power"])
+
+    # 4. 目标时间与同工单先后工序约束
+    new_start = max(0.0, round(float(target_start_time), 2))
+    new_end = round(new_start + new_pt, 2)
+    same_job_ops = sorted(
+        (e for e in sol["op_events"] if e.get("order_code") == order_code and e is not ev),
+        key=lambda x: int(x["op_index"]),
+    )
+    prev_ops = [e for e in same_job_ops if int(e["op_index"]) < target_op_idx]
+    next_ops = [e for e in same_job_ops if int(e["op_index"]) > target_op_idx]
+    if prev_ops:
+        prev_op = prev_ops[-1]
+        prev_end = float(prev_op["end_time"])
+        if new_start < prev_end - 1e-6:
+            raise ValueError(
+                f"开工时刻（{new_start:.0f} 分）早于前道工序 OP{prev_op['op_index']} 完工时间（{prev_end:.0f} 分）"
+            )
+    if next_ops:
+        next_op = next_ops[0]
+        next_start = float(next_op["start_time"])
+        if new_end > next_start + 1e-6:
+            raise ValueError(
+                f"预计完工时刻（{new_end:.0f} 分）晚于后道工序 OP{next_op['op_index']} 开工时间（{next_start:.0f} 分），请先将后道右移"
+            )
+
+    # 5. 目标机台时间防撞约束
+    for other in sol["op_events"]:
+        if other is ev or int(other["machine_id"]) != target_mid:
+            continue
+        o_st = float(other["start_time"])
+        o_et = float(other["end_time"])
+        if new_start < o_et - 1e-6 and new_end > o_st + 1e-6:
+            raise ValueError(
+                f"与机台 M{target_mid} 上的 {other['order_code']}-OP{other['op_index']}（{o_st:.0f}~{o_et:.0f} 分）存在时间冲突"
+            )
+
+    # 校验全部通过：更新工序事件
+    ev["machine_id"] = target_mid
+    ev["start_time"] = new_start
+    ev["end_time"] = new_end
+    ev["processing_time"] = round(new_pt, 2)
+    ev["processing_energy"] = round(new_pt * new_pwr, 2)
+
+    # 在不挪动任何手工定位工序的前提下，按实际间隙夹紧重建 changeovers & machine_stats
+    ops = sol["op_events"]
+    use_changeover = bool(settings.get("use_changeover", True))
+    new_changeovers: List[Dict[str, Any]] = []
+    if use_changeover:
+        by_m: Dict[int, List[Dict[str, Any]]] = {}
+        for item in ops:
+            by_m.setdefault(int(item["machine_id"]), []).append(item)
+        for mid, seq in by_m.items():
+            seq.sort(key=lambda e: (float(e["start_time"]), int(e["op_index"])))
+            base_co = float(machines_by_id.get(mid, {}).get("changeover_time", 0.0))
+            for i in range(1, len(seq)):
+                prev_e, cur_e = seq[i - 1], seq[i]
+                if prev_e.get("style_code") == cur_e.get("style_code"):
+                    continue
+                gap = float(cur_e["start_time"]) - float(prev_e["end_time"])
+                if gap <= 0.1:
+                    continue
+                fc = prev_e.get("color_group") or orders_by_code.get(prev_e["order_code"], {}).get("color_group", "MEDIUM")
+                tc = cur_e.get("color_group") or orders_by_code.get(cur_e["order_code"], {}).get("color_group", "MEDIUM")
+                co_dur, trans_type = gradient_changeover_duration(base_co, fc, tc)
+                eff_dur = round(min(gap, co_dur), 2)
+                if eff_dur > 0:
+                    co_start = round(float(prev_e["end_time"]), 2)
+                    new_changeovers.append(
+                        {
+                            "machine_id": mid,
+                            "from_style": prev_e.get("style_code", ""),
+                            "to_style": cur_e.get("style_code", ""),
+                            "from_color": fc,
+                            "to_color": tc,
+                            "from_color_label": COLOR_LABEL.get(fc, "中色"),
+                            "to_color_label": COLOR_LABEL.get(tc, "中色"),
+                            "transition_type": trans_type,
+                            "start_time": co_start,
+                            "end_time": round(co_start + eff_dur, 2),
+                            "duration": eff_dur,
+                        }
+                    )
+
+    sol["changeover_events"] = new_changeovers
+    sol["total_changeover_time"] = round(sum(float(c["duration"]) for c in new_changeovers), 2)
+    sol["cmax"] = round(max((float(e["end_time"]) for e in ops), default=0.0), 2)
+    cmax = max(1e-6, float(sol["cmax"]))
+
+    new_pe = round(sum(float(e["processing_energy"]) for e in ops), 2)
+    new_ie = 0.0
+    total_idle_t = 0.0
+    frozen_offset = float(sol.get("frozen_offset", 0.0) or 0.0)
+    has_frozen = bool(sol.get("frozen_count", 0))
+    for ms in sol.get("machine_stats", []):
+        mid = int(ms["machine_id"])
+        m_ops = [e for e in ops if int(e["machine_id"]) == mid]
+        m_cos = [c for c in new_changeovers if int(c["machine_id"]) == mid]
+        lm = max(
+            [float(e["end_time"]) for e in m_ops] + [float(c["end_time"]) for c in m_cos],
+            default=0.0,
+        )
+        proc_t = sum(float(e["processing_time"]) for e in m_ops)
+        proc_e = sum(float(e["processing_energy"]) for e in m_ops)
+        co_t = sum(float(c["duration"]) for c in m_cos)
+        idle_t = max(0.0, lm - proc_t - co_t)
+        busy = sorted(
+            [(float(e["start_time"]), float(e["end_time"])) for e in m_ops]
+            + [(float(c["start_time"]), float(c["end_time"])) for c in m_cos],
+            key=lambda x: x[0],
+        )
+        idle_blocks = []
+        cur = frozen_offset if has_frozen else 0.0
+        for s, e in busy:
+            if s > cur + 1e-6:
+                idle_blocks.append({"start": round(cur, 2), "end": round(s, 2), "duration": round(s - cur, 2)})
+            cur = max(cur, e)
+        idle_p = float(machines_by_id.get(mid, {}).get("idle_power", 0.0))
+        idle_e = round((co_t + idle_t) * idle_p, 2)
+        ms["shutdown_time"] = round(lm, 2)
+        ms["processing_time"] = round(proc_t, 2)
+        ms["processing_energy"] = round(proc_e, 2)
+        ms["changeover_time"] = round(co_t, 2)
+        ms["idle_time"] = round(idle_t, 2)
+        ms["idle_blocks"] = idle_blocks
+        ms["idle_energy"] = idle_e
+        ms["utilization_pct"] = round((proc_t / cmax) * 100.0, 1)
+        ms["status"] = machines_by_id.get(mid, {}).get("status", "ONLINE")
+        ms["is_bottleneck"] = False
+        new_ie += idle_e
+        total_idle_t += idle_t
+
+    if sol.get("machine_stats"):
+        best_m = max(sol["machine_stats"], key=lambda m: float(m.get("utilization_pct", 0.0)))
+        if float(best_m.get("utilization_pct", 0.0)) > 0:
+            best_m["is_bottleneck"] = True
+            sol["bottleneck_machine_id"] = best_m["machine_id"]
+
+    sol["pe"] = new_pe
+    sol["ie"] = round(new_ie, 2)
+    sol["tec"] = round(new_pe + float(sol["ie"]) + float(sol.get("te", 0.0)), 2)
+    sol["total_idle_time"] = round(total_idle_t, 2)
+
+    # 重算订单完工与准时率
+    on_time_cnt = 0
+    for ost in sol.get("order_stats", []):
+        oc = ost["order_code"]
+        o_ops = [e for e in ops if e.get("order_code") == oc]
+        st = min((float(e["start_time"]) for e in o_ops), default=0.0)
+        et = max((float(e["end_time"]) for e in o_ops), default=0.0)
+        pt = sum(float(e["processing_time"]) for e in o_ops)
+        pe = sum(float(e["processing_energy"]) for e in o_ops)
+        due = float(ost.get("due_date", 0.0))
+        on_time = et <= due + 1e-6
+        if on_time:
+            on_time_cnt += 1
+        ost["start_time"] = round(st, 2)
+        ost["completion_time"] = round(et, 2)
+        ost["processing_time"] = round(pt, 2)
+        ost["processing_energy"] = round(pe, 2)
+        ost["wait_and_transit_time"] = round(max(0.0, et - pt), 2)
+        ost["on_time"] = on_time
+        ost["delay"] = round(max(0.0, et - due), 2)
+    sol["on_time_rate_pct"] = round(on_time_cnt / max(1, len(sol.get("order_stats", []))) * 100.0, 1)
+
+    dummy_ctx = BuildContext(
+        instance=None,  # type: ignore[arg-type]
+        settings=settings,
+        online_machine_ids={int(m["machine_id"]) for m in machines_db if m["status"] == "ONLINE"},
+        agv_id_map={},
+        job_id_to_order_code={},
+        op_index_map={},
+        frozen_tasks=[],
+        frozen_offset=frozen_offset,
+        all_orders_by_code=orders_by_code,
+        all_machines_by_id=machines_by_id,
+        all_agvs_by_id=agvs_by_id,
+    )
+    _compute_tou_metrics(sol, dummy_ctx)
+
+    sols[idx] = sol
+    mes_db.update_schedule_run_solutions(run_id, sols, db_path=db_path)
+
+    # 若当前方案已发布，同步更新未完工机台派工单
+    if run.get("is_published") and int(run.get("selected_idx", 0)) == idx:
+        with mes_db.get_conn(db_path) as conn:
+            conn.execute(
+                """
+                UPDATE dispatch_tasks
+                SET resource_id=?, resource_name=?, planned_start=?, planned_end=?, processing_energy=?
+                WHERE run_id=? AND task_type='MACHINE' AND order_code=? AND op_index=? AND status!='DONE'
+                """,
+                (
+                    target_mid,
+                    target_m.get("name", f"M{target_mid}"),
+                    new_start,
+                    new_end,
+                    ev["processing_energy"],
+                    run_id,
+                    order_code,
+                    target_op_idx,
+                ),
+            )
+            conn.commit()
+
+    mes_db.add_log(
+        "APS",
+        "INFO",
+        f"人工微调排程：{order_code}-OP{target_op_idx} 调整至 M{target_mid}（{new_start:.0f}~{new_end:.0f} 分）",
+        db_path=db_path,
+    )
+    return {"run_id": run_id, "solution_idx": idx, "solution": sol}

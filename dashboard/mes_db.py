@@ -212,6 +212,10 @@ def _create_schema(conn: sqlite3.Connection) -> None:
         for r in conn.execute("SELECT id, fabric_name, style_code FROM orders").fetchall():
             cg = infer_color_group(r["fabric_name"], r["style_code"])
             conn.execute("UPDATE orders SET color_group=? WHERE id=?", (cg, r["id"]))
+    _ensure_column(conn, "dispatch_tasks", "actual_meters", "REAL NOT NULL DEFAULT 0.0")
+    _ensure_column(conn, "dispatch_tasks", "good_meters", "REAL NOT NULL DEFAULT 0.0")
+    _ensure_column(conn, "dispatch_tasks", "defect_meters", "REAL NOT NULL DEFAULT 0.0")
+    _ensure_column(conn, "dispatch_tasks", "defect_reason", "TEXT NOT NULL DEFAULT ''")
 
 
 def add_log(
@@ -1079,6 +1083,19 @@ def fail_schedule_run(run_id: str, error_message: str, db_path: Optional[Path | 
         conn.commit()
 
 
+def update_schedule_run_solutions(
+    run_id: str,
+    solutions: List[Dict[str, Any]],
+    db_path: Optional[Path | str] = None,
+) -> None:
+    with get_conn(db_path) as conn:
+        conn.execute(
+            "UPDATE schedule_runs SET pareto_json=? WHERE run_id=?",
+            (json.dumps(solutions, ensure_ascii=False), run_id),
+        )
+        conn.commit()
+
+
 def _deserialize_run(row: sqlite3.Row, include_solutions: bool = True) -> Dict[str, Any]:
     d = dict(row)
     d["is_published"] = bool(d["is_published"])
@@ -1330,6 +1347,10 @@ def execute_dispatch_action(
     task_id: int,
     action: str,
     note: str = "",
+    actual_meters: Optional[float] = None,
+    good_meters: Optional[float] = None,
+    defect_meters: Optional[float] = None,
+    defect_reason: str = "",
     db_path: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
     action = action.lower().strip()
@@ -1368,9 +1389,62 @@ def execute_dispatch_action(
         elif action == "complete":
             actual_start = t["planned_start"] if t["actual_start"] is None else t["actual_start"]
             actual_end = t["planned_end"]
+
+            for val_label, val in (
+                ("实产米数", actual_meters),
+                ("良品米数", good_meters),
+                ("疵品米数", defect_meters),
+            ):
+                if val is not None and float(val) < 0:
+                    raise ValueError(f"{val_label}不能为负数")
+
+            explicit_all = (
+                actual_meters is not None
+                and good_meters is not None
+                and defect_meters is not None
+            )
+            if explicit_all and float(good_meters) + float(defect_meters) > float(actual_meters) + 1e-6:
+                raise ValueError("良品米数与疵品米数之和不能大于实产总米数")
+
+            if actual_meters is None and good_meters is None and defect_meters is None:
+                default_m = 0.0
+                if t["task_type"] == "MACHINE" and t["order_id"]:
+                    ord_m = conn.execute(
+                        "SELECT batch_meters FROM orders WHERE id=?", (t["order_id"],)
+                    ).fetchone()
+                    if ord_m:
+                        default_m = float(ord_m["batch_meters"] or 0.0)
+                a_m, g_m, d_m = default_m, default_m, 0.0
+            elif actual_meters is None:
+                g_m = float(good_meters or 0.0)
+                d_m = float(defect_meters or 0.0)
+                a_m = round(g_m + d_m, 2)
+            elif good_meters is None:
+                a_m = float(actual_meters)
+                d_m = float(defect_meters or 0.0)
+                if d_m > a_m + 1e-6:
+                    raise ValueError("疵品米数不能大于实产总米数")
+                g_m = round(max(0.0, a_m - d_m), 2)
+            elif defect_meters is None:
+                a_m = float(actual_meters)
+                g_m = float(good_meters)
+                if g_m > a_m + 1e-6:
+                    raise ValueError("良品米数不能大于实产总米数")
+                d_m = round(max(0.0, a_m - g_m), 2)
+            else:
+                a_m = round(float(actual_meters), 2)
+                g_m = round(float(good_meters), 2)
+                d_m = round(float(defect_meters), 2)
+
+            d_reason = str(defect_reason or "").strip() if d_m > 0 else ""
             conn.execute(
-                "UPDATE dispatch_tasks SET status='DONE', locked=1, actual_start=?, actual_end=?, operator_note=? WHERE task_id=?",
-                (actual_start, actual_end, note or t["operator_note"], task_id),
+                """
+                UPDATE dispatch_tasks
+                SET status='DONE', locked=1, actual_start=?, actual_end=?,
+                    actual_meters=?, good_meters=?, defect_meters=?, defect_reason=?, operator_note=?
+                WHERE task_id=?
+                """,
+                (actual_start, actual_end, a_m, g_m, d_m, d_reason, note or t["operator_note"], task_id),
             )
             if t["task_type"] == "MACHINE" and t["order_id"]:
                 rem = conn.execute(
@@ -1380,7 +1454,14 @@ def execute_dispatch_action(
                 if rem == 0:
                     conn.execute("UPDATE orders SET status='COMPLETED' WHERE id=?", (t["order_id"],))
                     add_log("ORDER", "INFO", f"订单 {t['order_code']} 全部工序已完工报工，自动结单！", conn=conn)
-            add_log("SHOPFLOOR", "INFO", f"完工报工：{t['resource_name']} 完成 {t['order_code']} 工序{t['op_index']}", conn=conn)
+            reason_str = f"，原因：{d_reason}" if d_reason else ""
+            add_log(
+                "SHOPFLOOR",
+                "INFO",
+                f"完工报工：{t['resource_name']} 完成 {t['order_code']} 工序{t['op_index']}"
+                f"（实产 {a_m:.0f}m，良品 {g_m:.0f}m，疵品 {d_m:.0f}m{reason_str}）",
+                conn=conn,
+            )
 
         elif action == "toggle_lock":
             new_lock = 0 if t["locked"] else 1
@@ -1400,6 +1481,65 @@ def execute_dispatch_action(
         updated["is_critical"] = bool(updated["is_critical"])
         updated["locked"] = bool(updated["locked"])
     return updated
+
+
+def get_order_traveler_card(order_id: int, db_path: Optional[Path | str] = None) -> Dict[str, Any]:
+    """生成订单随工流转卡打印数据（含确定性二维码载荷与工序派工明细）。"""
+    with get_conn(db_path) as conn:
+        o_row = conn.execute("SELECT * FROM orders WHERE id=?", (int(order_id),)).fetchone()
+        if o_row is None:
+            raise ValueError(f"订单 #{order_id} 不存在")
+        order = _deserialize_order(o_row)
+
+        s_row = conn.execute("SELECT plant_name, shift_start_hour FROM workshop_settings WHERE id=1").fetchone()
+        settings_info = {
+            "plant_name": s_row["plant_name"] if s_row else "纺织智能排产车间",
+            "shift_start_hour": int(s_row["shift_start_hour"]) if s_row else 8,
+        }
+
+        pub_run = conn.execute(
+            "SELECT run_id FROM schedule_runs WHERE is_published=1 ORDER BY published_at DESC LIMIT 1"
+        ).fetchone()
+        if pub_run:
+            t_rows = conn.execute(
+                """
+                SELECT * FROM dispatch_tasks
+                WHERE run_id=? AND task_type='MACHINE' AND order_code=?
+                ORDER BY op_index ASC, task_id ASC
+                """,
+                (pub_run["run_id"], order["order_code"]),
+            ).fetchall()
+        else:
+            t_rows = []
+
+        if not t_rows:
+            t_rows = conn.execute(
+                """
+                SELECT * FROM dispatch_tasks
+                WHERE task_type='MACHINE' AND order_code=?
+                ORDER BY op_index ASC, task_id ASC
+                """,
+                (order["order_code"],),
+            ).fetchall()
+
+        tasks = []
+        for r in t_rows:
+            d = dict(r)
+            d["is_critical"] = bool(d["is_critical"])
+            d["locked"] = bool(d["locked"])
+            tasks.append(d)
+
+    qr_payload = (
+        f"MES|ORD:{order['order_code']}|STYLE:{order['style_code']}"
+        f"|METERS:{order['batch_meters']}|COLOR:{order['color_group']}"
+    )
+    return {
+        "order": order,
+        "settings": settings_info,
+        "tasks": tasks,
+        "qr_payload": qr_payload,
+        "generated_at": _now_str(),
+    }
 
 
 # -------------------- Logs & Alerts --------------------

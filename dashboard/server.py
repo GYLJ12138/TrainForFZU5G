@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import socket
 import threading
 import uuid
 from datetime import datetime
@@ -139,6 +140,18 @@ class PublishReq(BaseModel):
 class DispatchActionReq(BaseModel):
     action: str
     note: str = ""
+    actual_meters: Optional[float] = None
+    good_meters: Optional[float] = None
+    defect_meters: Optional[float] = None
+    defect_reason: str = ""
+
+
+class ReassignOpReq(BaseModel):
+    solution_idx: int = 0
+    order_code: str
+    op_index: int
+    target_machine_id: int
+    target_start_time: float
 
 
 class GanttExportReq(BaseModel):
@@ -408,6 +421,29 @@ def mes_set_order_material(order_id: int, req: MaterialStatusReq) -> Dict[str, A
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/mes/orders/{order_id}/traveler-card")
+def mes_get_order_traveler_card(order_id: int) -> Dict[str, Any]:
+    try:
+        return mes_db.get_order_traveler_card(order_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/mes/network-info")
+def mes_network_info() -> Dict[str, Any]:
+    lan_ip = "127.0.0.1"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            lan_ip = s.getsockname()[0]
+    except Exception:
+        try:
+            lan_ip = socket.gethostbyname(socket.gethostname())
+        except Exception:
+            lan_ip = "127.0.0.1"
+    return {"lan_ip": lan_ip, "hostname": socket.gethostname()}
+
+
 @app.delete("/api/mes/orders/{order_id}")
 def mes_delete_order(order_id: int) -> Dict[str, Any]:
     try:
@@ -491,6 +527,21 @@ def mes_publish_schedule(run_id: str, req: PublishReq) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/mes/schedules/{run_id}/reassign")
+def mes_reassign_schedule_op(run_id: str, req: ReassignOpReq) -> Dict[str, Any]:
+    try:
+        return solver_adapter.reassign_schedule_operation(
+            run_id=run_id,
+            solution_idx=req.solution_idx,
+            order_code=req.order_code,
+            op_index=req.op_index,
+            target_machine_id=req.target_machine_id,
+            target_start_time=req.target_start_time,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 # -------------------- 车间派工与现场报工 --------------------
 
 @app.get("/api/mes/dispatch")
@@ -514,7 +565,15 @@ def mes_list_dispatch(
 @app.post("/api/mes/dispatch/{task_id}/action")
 def mes_dispatch_action(task_id: int, req: DispatchActionReq) -> Dict[str, Any]:
     try:
-        task = mes_db.execute_dispatch_action(task_id, action=req.action, note=req.note)
+        task = mes_db.execute_dispatch_action(
+            task_id,
+            action=req.action,
+            note=req.note,
+            actual_meters=req.actual_meters,
+            good_meters=req.good_meters,
+            defect_meters=req.defect_meters,
+            defect_reason=req.defect_reason,
+        )
         return {"task": task, "alerts": mes_db.get_pending_alerts()}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -536,8 +595,9 @@ def mes_export_dispatch_csv() -> Response:
         [
             "派工单号", "批次编号", "任务类型", "订单编号", "款号", "工序序号",
             "工序/搬运内容", "资源ID", "资源名称", "起点", "终点", "运段类型",
-            "计划开工", "计划完工", "实际开工", "实际完工", "加工能耗", "关键路径",
-            "是否锁定", "执行状态", "现场备注",
+            "计划开工", "计划完工", "实际开工", "实际完工",
+            "实际产量(米)", "良品(米)", "疵品(米)", "疵品原因",
+            "加工能耗", "关键路径", "是否锁定", "执行状态", "现场备注",
         ]
     )
     for t in tasks:
@@ -546,6 +606,7 @@ def mes_export_dispatch_csv() -> Response:
                 t["task_id"], t["run_id"], t["task_type"], t["order_code"], t["style_code"], t["op_index"],
                 t["stage_name"], t["resource_id"], t["resource_name"], t["from_loc"], t["to_loc"], t["leg_type"],
                 t["planned_start"], t["planned_end"], t["actual_start"] or "", t["actual_end"] or "",
+                t.get("actual_meters", 0.0), t.get("good_meters", 0.0), t.get("defect_meters", 0.0), t.get("defect_reason", ""),
                 t["processing_energy"], "是" if t["is_critical"] else "否",
                 "是" if t["locked"] else "否", t["status"], t["operator_note"],
             ]
