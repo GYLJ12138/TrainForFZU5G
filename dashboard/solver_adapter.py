@@ -776,6 +776,8 @@ def run_live_schedule(
                 ilmpea_cfg.use_ranked_switching = True
                 ilmpea_cfg.switch_patience = 3
                 ilmpea_cfg.prob_temperature = 0.67
+            # 生产 MES 场景下工厂布局固定，命中预训权重时直接复用（不重复扣除离线训练耗时）；
+            # 学术基准评测（scripts/run_benchmark.py）仍严格保持 count_bc_time_in_budget=true。
             res = run_ilmpea(
                 inst,
                 time_budget_sec=budget,
@@ -784,17 +786,23 @@ def run_live_schedule(
                 policy_model=policy,
                 search_mode="il",
                 algo_label="ILMPEA",
-                bc_time_overhead_sec=bc_t if policy is not None else 0.0,
+                bc_time_overhead_sec=0.0,
             )
+            bc_reused = policy is not None
         elif algo == "MPEA-VNS":
+            bc_reused = False
             res = run_mpea_vns(inst, time_budget_sec=budget, config=ilmpea_cfg, seed=seed)
         elif algo == "MPEA-S":
+            bc_reused = False
             res = run_mpea_random(inst, time_budget_sec=budget, config=ilmpea_cfg, seed=seed)
         elif algo == "MPEA":
+            bc_reused = False
             res = run_mpea(inst, time_budget_sec=budget, config=ilmpea_cfg, seed=seed)
         elif algo == "NSGA-II":
+            bc_reused = False
             res = run_nsga2(inst, time_budget_sec=budget, population_size=pop_size, seed=seed)
         elif algo == "MOEA/D":
+            bc_reused = False
             res = run_moead(inst, time_budget_sec=budget, population_size=pop_size, seed=seed)
         else:
             raise ValueError(f"不支持的算法: {algo}")
@@ -812,6 +820,7 @@ def run_live_schedule(
             exported["generations"] = res.generations
             exported["runtime_sec"] = res.runtime_sec
             exported["il_train_sec"] = res.il_train_sec
+            exported["bc_reused"] = bc_reused
             exported = _remap_and_merge_frozen(exported, ctx)
             decoded_sols.append(exported)
 

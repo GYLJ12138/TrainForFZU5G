@@ -177,9 +177,9 @@ def plot_overall_gantt(schedule_dict: Dict[str, Any], out_stem: Path, title_pref
             zorder=3,
         )
         ax.add_patch(rect)
-        if ev["processing_time"] >= cmax * 0.028:
+        if ev["processing_time"] >= cmax * 0.032:
             lbl = f"J{ev['job_id']}-{ev['op_index']}"
-            if ev["processing_time"] >= cmax * 0.065:
+            if ev["processing_time"] >= cmax * 0.068:
                 lbl += f"\n{ev['stage_name'][:2]}"
             ax.text(
                 ev["start_time"] + ev["processing_time"] / 2,
@@ -187,7 +187,7 @@ def plot_overall_gantt(schedule_dict: Dict[str, Any], out_stem: Path, title_pref
                 lbl,
                 ha="center",
                 va="center",
-                fontsize=7.5,
+                fontsize=7.3,
                 color="white",
                 fontweight="bold",
                 zorder=5,
@@ -234,10 +234,11 @@ def plot_overall_gantt(schedule_dict: Dict[str, Any], out_stem: Path, title_pref
             )
             ax.add_patch(rect)
             if leg["duration"] >= cmax * 0.028:
+                agv_lbl = f"运J{leg['job_id']}-{leg['op_index']}" if leg["duration"] >= cmax * 0.050 else f"J{leg['job_id']}"
                 ax.text(
                     leg["start_time"] + leg["duration"] / 2,
                     y,
-                    f"运J{leg['job_id']}-{leg['op_index']}",
+                    agv_lbl,
                     ha="center",
                     va="center",
                     fontsize=6.8,
@@ -281,7 +282,7 @@ def plot_overall_gantt(schedule_dict: Dict[str, Any], out_stem: Path, title_pref
         mpatches.Patch(facecolor="#F1F5F9", edgecolor="#CBD5E1", hatch="...", label="设备待料/空转"),
         mpatches.Patch(facecolor="#E0F2FE", edgecolor="#0284C7", linestyle="--", label="AGV 空载赶赴"),
     ]
-    for jid in used_jobs[:10]:
+    for jid in used_jobs:
         legend_handles.append(
             mpatches.Patch(
                 facecolor=ORDER_PALETTE[(jid - 1) % len(ORDER_PALETTE)],
@@ -291,7 +292,7 @@ def plot_overall_gantt(schedule_dict: Dict[str, Any], out_stem: Path, title_pref
     ax.legend(
         handles=legend_handles,
         loc="upper center",
-        bbox_to_anchor=(0.5, -0.10),
+        bbox_to_anchor=(0.5, -0.11),
         ncol=min(7, len(legend_handles)),
         frameon=True,
         fontsize=8,
@@ -319,6 +320,7 @@ def plot_single_machine_gantt(
     )
 
     # 左图：单机精细时间轴
+    span_x = max(cmax, float(m_info["shutdown_time"]), 1.0)
     for ib in m_info.get("idle_blocks", []):
         ax1.add_patch(
             mpatches.Rectangle(
@@ -350,41 +352,82 @@ def plot_single_machine_gantt(
                 0.64,
                 facecolor=color,
                 edgecolor="#DC2626" if ev.get("is_critical") else "#FFFFFF",
-                linewidth=1.8 if ev.get("is_critical") else 1.0,
+                linewidth=2.0 if ev.get("is_critical") else 1.0,
             )
         )
-        ax1.text(
-            ev["start_time"] + ev["processing_time"] / 2,
-            0.50,
-            f"J{ev['job_id']}-{ev['op_index']}\n[{ev['start_time']:.0f}-{ev['end_time']:.0f}]",
-            ha="center",
-            va="center",
-            fontsize=8,
-            color="white",
-            fontweight="bold",
-        )
+        if ev["processing_time"] >= span_x * 0.085:
+            lbl = f"J{ev['job_id']}-{ev['op_index']}\n[{ev['start_time']:.0f}-{ev['end_time']:.0f}]"
+            fsize = 7.6
+        elif ev["processing_time"] >= span_x * 0.042:
+            lbl = f"J{ev['job_id']}-{ev['op_index']}"
+            fsize = 7.3
+        else:
+            lbl = ""
+            fsize = 7.0
+        if lbl:
+            ax1.text(
+                ev["start_time"] + ev["processing_time"] / 2,
+                0.50,
+                lbl,
+                ha="center",
+                va="center",
+                fontsize=fsize,
+                color="white",
+                fontweight="bold",
+            )
 
-    ax1.set_xlim(0, max(cmax, m_info["shutdown_time"]) * 1.05)
+    role_lbl = "瓶颈设备" if m_info.get("is_bottleneck") else "目标设备"
+    ax1.set_xlim(0, span_x * 1.05)
     ax1.set_ylim(0, 1)
     ax1.set_yticks([0.5])
     ax1.set_yticklabels([f"{m_info['name']}\n({m_info['zone']})"], fontsize=9.5, fontweight="bold")
-    ax1.set_xlabel("时间轴", fontsize=9.5)
+    ax1.set_xlabel("调度时间轴（时间单位）", fontsize=9.5)
     ax1.set_title(
-        f"单设备细化甘特图（瓶颈设备：{m_info['name']}｜关机 {m_info['shutdown_time']}｜利用率 {m_info['utilization_pct']}%）",
+        f"单设备细化甘特图（{role_lbl}：{m_info['name']}｜关机 {m_info['shutdown_time']}｜利用率 {m_info['utilization_pct']}%）",
         fontsize=10.5,
         fontweight="bold",
+        pad=10,
     )
     ax1.grid(axis="x", linestyle=":", alpha=0.6)
+    sm_handles = [
+        mpatches.Patch(facecolor="#FFFFFF", edgecolor="#DC2626", linewidth=2.0, label="关键路径工序（红框）"),
+        mpatches.Patch(facecolor="#FEF3C7", edgecolor="#D97706", hatch="///", label="换款/换轴换型"),
+        mpatches.Patch(facecolor="#F1F5F9", edgecolor="#CBD5E1", hatch="...", label="设备待料/空转"),
+    ]
+    ax1.legend(
+        handles=sm_handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.22),
+        ncol=3,
+        frameon=True,
+        fontsize=8,
+    )
 
     # 右图：工时结构柱状图（加工 vs 换型 vs 空转）
     cats = ["加工工时", "换型停台", "待料空转"]
     vals = [m_info["processing_time"], m_info["changeover_time"], m_info["idle_time"]]
     colors = ["#2563EB", "#D97706", "#94A3B8"]
-    bars = ax2.bar(cats, vals, color=colors, width=0.55)
+    bars = ax2.bar(cats, vals, color=colors, width=0.52)
+    y_max = max(vals + [1.0])
     for bar, v in zip(bars, vals):
-        ax2.text(bar.get_x() + bar.get_width() / 2, v + max(vals) * 0.03, f"{v:.1f}", ha="center", fontsize=8.5, fontweight="bold")
-    ax2.set_title(f"单机工时拆解\n(加工电 {m_info['processing_energy']} / 空转电 {m_info['idle_energy']})", fontsize=9.5, fontweight="bold")
-    ax2.set_ylim(0, max(vals + [1.0]) * 1.25)
+        ax2.text(
+            bar.get_x() + bar.get_width() / 2,
+            v + y_max * 0.035,
+            f"{v:.1f}",
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+            fontweight="bold",
+        )
+    ax2.set_ylabel("时长（时间单位）", fontsize=8.8)
+    ax2.set_title(
+        f"单机工时拆解\n(加工电 {m_info['processing_energy']:.1f} / 空转电 {m_info['idle_energy']:.1f})",
+        fontsize=9.5,
+        fontweight="bold",
+        pad=10,
+    )
+    ax2.set_ylim(0, y_max * 1.28)
+    ax2.grid(axis="y", linestyle=":", alpha=0.5)
 
     return _save_dual(fig, out_stem)
 
@@ -403,14 +446,16 @@ def plot_single_order_gantt(
         key=lambda x: x["start_time"],
     )
 
-    fig, ax = plt.subplots(figsize=(12.0, max(4.0, len(ops) * 0.9 + 1.5)))
+    fig, ax = plt.subplots(figsize=(12.2, max(4.3, len(ops) * 0.92 + 1.8)))
     color = ORDER_PALETTE[(job_id - 1) % len(ORDER_PALETTE)]
+    max_x_ref = max(o_info["completion_time"], o_info["due_date"], 1.0)
 
     y_labels = []
+    op_y: Dict[int, int] = {}
     for idx, ev in enumerate(reversed(ops)):
         y = idx
+        op_y[int(ev["op_index"])] = y
         y_labels.append(f"工序{ev['op_index']}: {ev['stage_name']}\n(M{ev['machine_id']})")
-        # 画前序 AGV 负载运输段
         matching_legs = [g for g in legs if g["op_index"] == ev["op_index"]]
         for g in matching_legs:
             ax.add_patch(
@@ -421,20 +466,27 @@ def plot_single_order_gantt(
                     facecolor="#0EA5E9",
                     edgecolor="#0369A1",
                     alpha=0.88,
+                    zorder=2,
                 )
             )
-            max_x_ref = max(o_info["completion_time"], o_info["due_date"], 1.0)
-            agv_txt = f"AGV{g['agv_id']}" if g["duration"] >= max_x_ref * 0.042 else f"V{g['agv_id']}"
-            ax.text(
-                g["start_time"] + g["duration"] / 2,
-                y,
-                agv_txt,
-                ha="center",
-                va="center",
-                fontsize=7.2,
-                color="white",
-                fontweight="bold",
-            )
+            if g["duration"] >= max_x_ref * 0.045:
+                agv_txt = f"AGV{g['agv_id']}"
+            elif g["duration"] >= max_x_ref * 0.025:
+                agv_txt = f"V{g['agv_id']}"
+            else:
+                agv_txt = ""
+            if agv_txt:
+                ax.text(
+                    g["start_time"] + g["duration"] / 2,
+                    y,
+                    agv_txt,
+                    ha="center",
+                    va="center",
+                    fontsize=7.2,
+                    color="white",
+                    fontweight="bold",
+                    zorder=4,
+                )
             if ev["start_time"] > g["end_time"] + 0.5:
                 ax.add_patch(
                     mpatches.Rectangle(
@@ -444,56 +496,91 @@ def plot_single_order_gantt(
                         facecolor="#F1F5F9",
                         edgecolor="#94A3B8",
                         hatch="...",
+                        zorder=1,
                     )
                 )
 
-        # 画加工段
+        # 画加工段（关键路径加粗红框）
+        is_crit = bool(ev.get("is_critical"))
         ax.add_patch(
             mpatches.Rectangle(
                 (ev["start_time"], y - 0.30),
                 ev["processing_time"],
                 0.60,
                 facecolor=color,
-                edgecolor="#0F172A",
-                linewidth=1.0,
+                edgecolor="#DC2626" if is_crit else "#0F172A",
+                linewidth=2.0 if is_crit else 1.0,
+                zorder=3,
             )
         )
-        ax.text(
-            ev["start_time"] + ev["processing_time"] / 2,
-            y,
-            f"M{ev['machine_id']} 加工 {ev['processing_time']:.0f}\n[{ev['start_time']:.0f}-{ev['end_time']:.0f}]",
-            ha="center",
-            va="center",
-            fontsize=8,
-            color="white",
-            fontweight="bold",
+        if ev["processing_time"] >= max_x_ref * 0.105:
+            proc_txt = f"M{ev['machine_id']} 加工 {ev['processing_time']:.0f}\n[{ev['start_time']:.0f}-{ev['end_time']:.0f}]"
+            fsize = 7.8
+        elif ev["processing_time"] >= max_x_ref * 0.052:
+            proc_txt = f"M{ev['machine_id']} ({ev['processing_time']:.0f})"
+            fsize = 7.4
+        else:
+            proc_txt = ""
+            fsize = 7.0
+        if proc_txt:
+            ax.text(
+                ev["start_time"] + ev["processing_time"] / 2,
+                y,
+                proc_txt,
+                ha="center",
+                va="center",
+                fontsize=fsize,
+                color="white",
+                fontweight="bold",
+                zorder=5,
+            )
+
+    # 工序先后衔接虚线箭头
+    for i in range(1, len(ops)):
+        prev_ev, cur_ev = ops[i - 1], ops[i]
+        y_prev = op_y[int(prev_ev["op_index"])]
+        y_cur = op_y[int(cur_ev["op_index"])]
+        ax.annotate(
+            "",
+            xy=(cur_ev["start_time"], y_cur + 0.30),
+            xytext=(prev_ev["end_time"], y_prev - 0.30),
+            arrowprops=dict(arrowstyle="->", color="#64748B", linestyle="--", lw=1.0, alpha=0.75),
+            zorder=1,
         )
 
-    ax.axvline(o_info["due_date"], color="#D97706", linestyle="--", linewidth=1.3, label=f"交期基准 ({o_info['due_date']})")
-    ax.axvline(o_info["completion_time"], color="#059669", linestyle="-.", linewidth=1.3, label=f"实际完工 ({o_info['completion_time']})")
+    ax.axvline(o_info["due_date"], color="#D97706", linestyle="--", linewidth=1.3, label=f"交期基准 ({o_info['due_date']:.1f})")
+    ax.axvline(o_info["completion_time"], color="#059669", linestyle="-.", linewidth=1.3, label=f"实际完工 ({o_info['completion_time']:.1f})")
 
     ax.set_yticks(range(len(ops)))
     ax.set_yticklabels(y_labels, fontsize=9)
-    ax.set_xlim(0, max(o_info["completion_time"], o_info["due_date"]) * 1.12)
+    ax.set_xlim(0, max_x_ref * 1.10)
     ax.set_ylim(-0.6, len(ops) - 0.4)
-    ax.set_xlabel("时间轴", fontsize=9.5)
+    ax.set_xlabel("调度时间轴（时间单位）", fontsize=9.5)
     disp_ord = str(o_info["order_code"]).replace("_", " · ")
     ax.set_title(
         f"单订单全链路甘特图：{disp_ord}（{o_info['fabric_name']} / {o_info['style_code']}）\n"
-        f"完工 {o_info['completion_time']} ｜ 加工 {o_info['processing_time']} ｜ 搬运与等待 {o_info['wait_and_transit_time']} ｜ 加工能耗 {o_info['processing_energy']}",
+        f"完工 {o_info['completion_time']:.1f} ｜ 加工 {o_info['processing_time']:.1f} ｜ 搬运与等待 {o_info['wait_and_transit_time']:.1f} ｜ 加工能耗 {o_info['processing_energy']:.1f}",
         fontsize=10.5,
         fontweight="bold",
         linespacing=1.45,
         pad=12,
     )
     ax.grid(axis="x", linestyle=":", alpha=0.6)
-    handles, labels = ax.get_legend_handles_labels()
+    handles, _ = ax.get_legend_handles_labels()
     handles.extend([
+        mpatches.Patch(facecolor="#FFFFFF", edgecolor="#DC2626", linewidth=2.0, label="关键路径工序（红框）"),
         mpatches.Patch(facecolor="#0EA5E9", label="AGV 负载搬运"),
         mpatches.Patch(facecolor="#F1F5F9", edgecolor="#94A3B8", hatch="...", label="机台前排队待料"),
         mpatches.Patch(facecolor=color, label="机台加工段"),
     ])
-    ax.legend(handles=handles, loc="lower right", fontsize=8.5)
+    ax.legend(
+        handles=handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=3,
+        frameon=True,
+        fontsize=8.2,
+    )
     return _save_dual(fig, out_stem)
 
 

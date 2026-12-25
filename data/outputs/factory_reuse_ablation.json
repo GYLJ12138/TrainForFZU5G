@@ -1,0 +1,125 @@
+{
+  "generated_at": "2026-12-25 20:18:22",
+  "budget_sec": 8.0,
+  "runs_per_instance": 5,
+  "pretrained_models": {
+    "TX01_小批量快反": {
+      "ckpt": "data/outputs/bc_models/TX01_小批量快反_bc_mlp.pt",
+      "input_dim": 73,
+      "loss": 1.3187,
+      "top1_acc": 0.5186,
+      "top2_acc": 0.7637,
+      "data_gen_sec": 1.737,
+      "train_sec": 2.22,
+      "bc_t_sec": 3.957
+    },
+    "TX02_多款式混产": {
+      "ckpt": "data/outputs/bc_models/TX02_多款式混产_bc_mlp.pt",
+      "input_dim": 106,
+      "loss": 1.3783,
+      "top1_acc": 0.4785,
+      "top2_acc": 0.709,
+      "data_gen_sec": 1.645,
+      "train_sec": 0.52,
+      "bc_t_sec": 2.165
+    },
+    "TX03_染整高能耗": {
+      "ckpt": "data/outputs/bc_models/TX03_染整高能耗_bc_mlp.pt",
+      "input_dim": 154,
+      "loss": 1.3593,
+      "top1_acc": 0.4277,
+      "top2_acc": 0.7119,
+      "data_gen_sec": 2.125,
+      "train_sec": 0.541,
+      "bc_t_sec": 2.666
+    },
+    "TX04_旺季急单压期": {
+      "ckpt": "data/outputs/bc_models/TX04_旺季急单压期_bc_mlp.pt",
+      "input_dim": 175,
+      "loss": 1.401,
+      "top1_acc": 0.4346,
+      "top2_acc": 0.7041,
+      "data_gen_sec": 1.913,
+      "train_sec": 0.556,
+      "bc_t_sec": 2.469
+    },
+    "TX05_全工序大规模": {
+      "ckpt": "data/outputs/bc_models/TX05_全工序大规模_bc_mlp.pt",
+      "input_dim": 259,
+      "loss": 1.3286,
+      "top1_acc": 0.4297,
+      "top2_acc": 0.7139,
+      "data_gen_sec": 2.611,
+      "train_sec": 0.675,
+      "bc_t_sec": 3.286
+    }
+  },
+  "ablation": [
+    {
+      "instance": "TX01_小批量快反",
+      "budget_sec": 8.0,
+      "bc_t_sec": 3.957,
+      "metrics": {
+        "MPEA-VNS": {
+          "HV": 0.8571,
+          "IGD": 0.0647,
+          "mean_gens": 110.4
+        },
+        "ILMPEA(扣bc_t)": {
+          "HV": 0.8373,
+          "IGD": 0.0852,
+          "mean_gens": 48.4
+        },
+        "ILMPEA(预训复用)": {
+          "HV": 0.8774,
+          "IGD": 0.05,
+          "mean_gens": 113.2
+        }
+      }
+    },
+    {
+      "instance": "TX02_多款式混产",
+      "budget_sec": 8.0,
+      "bc_t_sec": 2.165,
+      "metrics": {
+        "MPEA-VNS": {
+          "HV": 0.8032,
+          "IGD": 0.0435,
+          "mean_gens": 81.2
+        },
+        "ILMPEA(扣bc_t)": {
+          "HV": 0.7923,
+          "IGD": 0.0528,
+          "mean_gens": 53.8
+        },
+        "ILMPEA(预训复用)": {
+          "HV": 0.8114,
+          "IGD": 0.0385,
+          "mean_gens": 85.4
+        }
+      }
+    },
+    {
+      "instance": "TX03_染整高能耗",
+      "budget_sec": 8.0,
+      "bc_t_sec": 2.666,
+      "metrics": {
+        "MPEA-VNS": {
+          "HV": 0.7295,
+          "IGD": 0.0454,
+          "mean_gens": 58.4
+        },
+        "ILMPEA(扣bc_t)": {
+          "HV": 0.6955,
+          "IGD": 0.0719,
+          "mean_gens": 35.6
+        },
+        "ILMPEA(预训复用)": {
+          "HV": 0.7371,
+          "IGD": 0.0438,
+          "mean_gens": 61.0
+        }
+      }
+    }
+  ]
+}
