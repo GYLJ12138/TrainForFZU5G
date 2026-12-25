@@ -61,6 +61,9 @@ class SettingsUpdateReq(BaseModel):
     elec_price_rmb: Optional[float] = None
     energy_to_kwh: Optional[float] = None
     use_changeover: Optional[bool] = None
+    shift_start_hour: Optional[int] = None
+    tou_enabled: Optional[bool] = None
+    tou_schedule: Optional[List[Dict[str, Any]]] = None
 
 
 class LoadPresetReq(BaseModel):
@@ -103,8 +106,16 @@ class OrderReq(BaseModel):
     due_date: Optional[float] = None
     priority: Optional[str] = "NORMAL"
     status: Optional[str] = None
+    color_group: Optional[str] = None
+    material_status: Optional[str] = None
+    material_note: Optional[str] = None
     num_ops: Optional[int] = 4
     operations: Optional[List[Dict[str, Any]]] = None
+
+
+class MaterialStatusReq(BaseModel):
+    material_status: str = "READY"
+    material_note: str = ""
 
 
 class CsvImportReq(BaseModel):
@@ -117,6 +128,7 @@ class ScheduleRunReq(BaseModel):
     seed: int = 42
     trigger_reason: str = "手动排产"
     respect_locked: bool = True
+    skip_shortage: bool = True
     sync: bool = False
 
 
@@ -384,6 +396,18 @@ def mes_update_order(order_id: int, req: OrderReq) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/mes/orders/{order_id}/material")
+def mes_set_order_material(order_id: int, req: MaterialStatusReq) -> Dict[str, Any]:
+    try:
+        return mes_db.set_order_material_status(
+            order_id,
+            material_status=req.material_status,
+            material_note=req.material_note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.delete("/api/mes/orders/{order_id}")
 def mes_delete_order(order_id: int) -> Dict[str, Any]:
     try:
@@ -420,6 +444,7 @@ def mes_run_schedule(req: ScheduleRunReq) -> Dict[str, Any]:
                 budget_sec=req.budget_sec,
                 seed=req.seed,
                 respect_locked=req.respect_locked,
+                skip_shortage=req.skip_shortage,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -434,6 +459,7 @@ def mes_run_schedule(req: ScheduleRunReq) -> Dict[str, Any]:
                 budget_sec=req.budget_sec,
                 seed=req.seed,
                 respect_locked=req.respect_locked,
+                skip_shortage=req.skip_shortage,
                 db_path=db_path,
             )
         except Exception:

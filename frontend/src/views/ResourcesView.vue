@@ -58,22 +58,41 @@
           </el-col>
 
           <el-col :xs="24" :lg="11">
-            <h2 class="sap-title" style="margin-bottom: 12px;">车间参数</h2>
-            <el-form :model="sForm" label-width="150px" size="small">
+            <h2 class="sap-title" style="margin-bottom: 12px;">车间与峰谷电价参数</h2>
+            <el-form :model="sForm" label-width="135px" size="small">
               <el-form-item label="车间名称"><el-input v-model="sForm.plant_name" /></el-form-item>
-              <el-form-item label="电价 (元/kWh)">
+              <el-form-item label="开班时刻 (时)">
+                <el-input-number v-model="sForm.shift_start_hour" :min="0" :max="23" />
+              </el-form-item>
+              <el-form-item label="均价兜底 (元/度)">
                 <el-input-number v-model="sForm.elec_price_rmb" :min="0.01" :step="0.05" :precision="2" />
               </el-form-item>
-              <el-form-item label="折算 (kWh/单位)">
+              <el-form-item label="折算 (度/单位)">
                 <el-input-number v-model="sForm.energy_to_kwh" :min="0.001" :step="0.005" :precision="3" />
               </el-form-item>
-              <el-form-item label="异款换型停台">
+              <el-form-item label="色系梯度换型">
                 <el-switch v-model="sForm.use_changeover" active-text="启用" inactive-text="关闭" />
               </el-form-item>
-              <el-form-item>
-                <el-button type="primary" :loading="savingSettings" @click="saveSettings">保存参数</el-button>
+              <el-form-item label="峰谷分时电价">
+                <el-switch v-model="sForm.tou_enabled" active-text="启用" inactive-text="按均价" />
               </el-form-item>
             </el-form>
+
+            <el-table v-if="sForm.tou_enabled" :data="sForm.tou_schedule" border size="small" style="margin-bottom: 10px;">
+              <el-table-column label="时段 (h)" width="105" align="center">
+                <template #default="{ row }">{{ String(row.start_hour).padStart(2, '0') }}:00–{{ String(row.end_hour).padStart(2, '0') }}:00</template>
+              </el-table-column>
+              <el-table-column prop="label" label="档位" width="75" align="center" />
+              <el-table-column label="单价 (元/度)" align="center">
+                <template #default="{ row }">
+                  <el-input-number v-model="row.price" size="small" :min="0.05" :step="0.05" :precision="2" style="width: 115px;" />
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <el-button type="primary" size="small" :loading="savingSettings" @click="saveSettings">
+              保存参数与电价表
+            </el-button>
           </el-col>
         </el-row>
       </el-tab-pane>
@@ -148,7 +167,15 @@ const agvOpen = ref(false)
 
 const mForm = reactive({ name: '', machine_type: '喷气织机', zone: '织造区', idle_power: 1.2, changeover_time: 6.0, status: 'ONLINE' })
 const aForm = reactive({ name: '', load_power: 2.0, idle_power: 1.0 })
-const sForm = reactive({ plant_name: '', elec_price_rmb: 0.85, energy_to_kwh: 0.02, use_changeover: true })
+const sForm = reactive({
+  plant_name: '',
+  shift_start_hour: 8,
+  elec_price_rmb: 0.85,
+  energy_to_kwh: 0.02,
+  use_changeover: true,
+  tou_enabled: true,
+  tou_schedule: [],
+})
 
 const matrixSize = computed(() => matrix.value.length)
 const matrixRows = computed(() => matrix.value.map((row, i) => ({ label: i === 0 ? 'LU' : `M${i}`, values: row })))
@@ -160,9 +187,12 @@ async function fetchWorkshop() {
   matrix.value = ws.transit_matrix || []
   Object.assign(sForm, {
     plant_name: ws.settings.plant_name,
+    shift_start_hour: ws.settings.shift_start_hour ?? 8,
     elec_price_rmb: ws.settings.elec_price_rmb,
     energy_to_kwh: ws.settings.energy_to_kwh,
     use_changeover: Boolean(ws.settings.use_changeover),
+    tou_enabled: Boolean(ws.settings.tou_enabled ?? true),
+    tou_schedule: JSON.parse(JSON.stringify(ws.settings.tou_schedule || [])),
   })
 }
 

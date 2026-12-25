@@ -83,7 +83,7 @@
       <div class="sap-summary-cell">
         <div class="sap-summary-label">预计当班电费</div>
         <div class="sap-summary-value">¥{{ activeSol.estimated_cost_rmb }}</div>
-        <div class="sap-summary-sub">约 {{ activeSol.estimated_kwh }} 度电</div>
+        <div class="sap-summary-sub">{{ touSummaryText }}</div>
       </div>
       <div class="sap-summary-cell">
         <div class="sap-summary-label">换款停台与瓶颈</div>
@@ -190,18 +190,36 @@
 
       <!-- Tab 2: 机台负荷与电费明细 -->
       <div v-show="dockTab === 'load'" class="sap-dock-body">
+        <div v-if="activeSol.tou_breakdown" class="tou-strip">
+          <div class="tou-chip-cell valley">
+            <span>谷段电费</span>
+            <strong>{{ activeSol.tou_breakdown.VALLEY?.kwh ?? 0 }} 度 / ¥{{ activeSol.tou_breakdown.VALLEY?.rmb ?? 0 }}</strong>
+          </div>
+          <div class="tou-chip-cell">
+            <span>平段电费</span>
+            <strong>{{ activeSol.tou_breakdown.FLAT?.kwh ?? 0 }} 度 / ¥{{ activeSol.tou_breakdown.FLAT?.rmb ?? 0 }}</strong>
+          </div>
+          <div class="tou-chip-cell peak">
+            <span>峰段电费</span>
+            <strong>{{ activeSol.tou_breakdown.PEAK?.kwh ?? 0 }} 度 / ¥{{ activeSol.tou_breakdown.PEAK?.rmb ?? 0 }}</strong>
+          </div>
+          <div class="tou-chip-cell sharp">
+            <span>尖峰电费</span>
+            <strong>{{ activeSol.tou_breakdown.SHARP?.kwh ?? 0 }} 度 / ¥{{ activeSol.tou_breakdown.SHARP?.rmb ?? 0 }}</strong>
+          </div>
+        </div>
         <el-row :gutter="14">
           <el-col :xs="24" :lg="11">
-            <div ref="utilChartRef" style="height: 205px; width: 100%;"></div>
+            <div ref="utilChartRef" style="height: 175px; width: 100%;"></div>
           </el-col>
           <el-col :xs="24" :lg="13">
-            <el-table :data="machineLoadRows" border size="small" max-height="205">
+            <el-table :data="machineLoadRows" border size="small" max-height="175">
               <el-table-column prop="name" label="机台" min-width="140" />
               <el-table-column prop="utilText" label="负荷率" width="76" align="right" />
               <el-table-column prop="processing_time" label="加工(分)" width="82" align="right" />
               <el-table-column prop="changeover_time" label="换款(分)" width="82" align="right" />
               <el-table-column prop="idle_time" label="空转(分)" width="82" align="right" />
-              <el-table-column prop="costText" label="预估电费" width="90" align="right" />
+              <el-table-column prop="costText" label="分时电费" width="90" align="right" />
             </el-table>
           </el-col>
         </el-row>
@@ -342,11 +360,22 @@ const currentPlanLabel = computed(() => {
   return hit ? hit.title : `备选方案 #${selectedSolIdx.value + 1}`
 })
 
+const touSummaryText = computed(() => {
+  const s = activeSol.value
+  if (!s) return ''
+  if (s.tou_enabled && s.tou_breakdown) {
+    const v = s.tou_breakdown.VALLEY?.kwh ?? 0
+    const p = Number(((s.tou_breakdown.PEAK?.kwh ?? 0) + (s.tou_breakdown.SHARP?.kwh ?? 0)).toFixed(1))
+    return `分时计费 · 谷 ${v} / 峰 ${p} 度`
+  }
+  return `约 ${s.estimated_kwh} 度电`
+})
+
 const machineLoadRows = computed(() =>
   (activeSol.value?.machine_stats || []).map((m) => ({
     ...m,
     utilText: m.status === 'FAULT' ? '故障' : `${m.utilization_pct}%`,
-    costText: `¥${energyToRmb((m.processing_energy || 0) + (m.idle_energy || 0))}`,
+    costText: `¥${m.tou_cost_rmb !== undefined ? m.tou_cost_rmb : energyToRmb((m.processing_energy || 0) + (m.idle_energy || 0))}`,
   }))
 )
 
@@ -371,6 +400,16 @@ const riskItems = computed(() => {
       message: '受故障机台影响无法开工，建议重排绕开',
       action: 'reschedule',
       actionLabel: '重新排产',
+    })
+  }
+  for (const so of alerts.shortage_orders || []) {
+    rows.push({
+      severity: '警告',
+      category: '物料缺料',
+      target: so.order_code,
+      message: so.material_note || '物料未齐套，已拦截开工并跳过排产',
+      action: 'orders',
+      actionLabel: '去补料齐套',
     })
   }
   if ((alerts.rush_unscheduled_count || 0) > 0) {

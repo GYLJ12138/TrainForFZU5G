@@ -51,6 +51,32 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="色系" width="82" align="center">
+        <template #default="{ row }">
+          <span
+            style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px;"
+          >
+            <i
+              :style="{
+                width: '10px',
+                height: '10px',
+                borderRadius: '2px',
+                display: 'inline-block',
+                background: colorGroupMeta(row.color_group).color,
+                border: `1px solid ${colorGroupMeta(row.color_group).border}`,
+              }"
+            ></i>
+            {{ colorGroupMeta(row.color_group).text }}
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="物料齐套" width="95" align="center">
+        <template #default="{ row }">
+          <el-tag :type="materialTagMeta(row.material_status).type" size="small" effect="plain">
+            {{ materialTagMeta(row.material_status).text }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="statusTagMeta(row.status).type" size="small" effect="plain">
@@ -58,8 +84,16 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" align="center" fixed="right">
+      <el-table-column label="操作" width="235" align="center" fixed="right">
         <template #default="{ row }">
+          <el-button
+            :type="row.material_status === 'SHORTAGE' ? 'success' : 'warning'"
+            link
+            size="small"
+            @click="toggleMaterial(row)"
+          >
+            {{ row.material_status === 'SHORTAGE' ? '确认齐套' : '标记缺料' }}
+          </el-button>
           <el-button type="primary" link size="small" @click="openOpsDrawer(row)">工艺</el-button>
           <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
           <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
@@ -107,7 +141,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
-import { bumpDataVersion, refreshOverview, statusTagMeta, store } from '../store'
+import { bumpDataVersion, colorGroupMeta, materialTagMeta, refreshOverview, statusTagMeta, store } from '../store'
 import OrderFormDialog from '../components/OrderFormDialog.vue'
 
 const loading = ref(false)
@@ -159,6 +193,31 @@ function openCreate() { editingOrder.value = null; dialogRush.value = false; dia
 function openRush() { editingOrder.value = null; dialogRush.value = true; dialogOpen.value = true }
 function openEdit(row) { editingOrder.value = row; dialogRush.value = Boolean(row.is_rush); dialogOpen.value = true }
 function openOpsDrawer(row) { drawerOrder.value = row; opsDrawerOpen.value = true }
+
+async function toggleMaterial(row) {
+  if (row.material_status === 'SHORTAGE') {
+    try {
+      await api.setOrderMaterial(row.id, 'READY', '')
+      ElMessage.success(`${row.order_code} 已确认物料齐套`)
+      await reloadAll()
+    } catch (e) {
+      ElMessage.error(e.message)
+    }
+    return
+  }
+  try {
+    const { value } = await ElMessageBox.prompt('请输入缺料说明', '标记缺料（将拦截开工并跳过排产）', {
+      inputValue: '经纱批次待到货',
+      confirmButtonText: '确认缺料',
+      cancelButtonText: '取消',
+    })
+    await api.setOrderMaterial(row.id, 'SHORTAGE', value || '缺料待补')
+    ElMessage.warning(`${row.order_code} 已标记缺料`)
+    await reloadAll()
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e.message || '操作失败')
+  }
+}
 
 async function handleDelete(row) {
   try {

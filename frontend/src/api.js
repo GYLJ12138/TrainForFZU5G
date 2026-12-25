@@ -52,6 +52,11 @@ export const api = {
   updateOrder: (id, payload) =>
     request(`/api/mes/orders/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteOrder: (id) => request(`/api/mes/orders/${id}`, { method: 'DELETE' }),
+  setOrderMaterial: (id, materialStatus, materialNote = '') =>
+    request(`/api/mes/orders/${id}/material`, {
+      method: 'POST',
+      body: JSON.stringify({ material_status: materialStatus, material_note: materialNote }),
+    }),
   importOrdersCsv: (csvText) =>
     request('/api/mes/orders/import-csv', {
       method: 'POST',

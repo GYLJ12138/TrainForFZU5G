@@ -8,7 +8,7 @@
             type="button"
             class="sap-seg-btn"
             :class="{ active: viewMode === 'machine' }"
-            @click="switchMode('machine')"
+            @click="viewMode = 'machine'"
           >
             按机台与 AGV
           </button>
@@ -16,7 +16,7 @@
             type="button"
             class="sap-seg-btn"
             :class="{ active: viewMode === 'order' }"
-            @click="switchMode('order')"
+            @click="viewMode = 'order'"
           >
             按生产工单
           </button>
@@ -29,33 +29,157 @@
             type="button"
             class="sap-seg-btn"
             :class="{ active: zoomLevel === z.value }"
-            @click="setZoom(z.value)"
+            @click="zoomLevel = z.value"
           >
             {{ z.label }}
           </button>
         </div>
-
-        <el-button-group size="small">
-          <el-button @click="expandAll">展开</el-button>
-          <el-button @click="collapseAll">折叠</el-button>
-        </el-button-group>
       </div>
 
       <div class="gantt-legend">
         <span><i class="lg-box" style="background:#fff;border:1.5px solid #aa0808;"></i>关键路径</span>
-        <span><i class="lg-box" style="background:#e0a458;border:1px solid #b45309;"></i>换型</span>
+        <span><i class="lg-box lg-changeover"></i>换型</span>
         <span><i class="lg-box" style="background:#6c7a89;border:1px dashed #1d2d3e;"></i>锁定</span>
-        <span><i class="lg-box" style="background:#eaf2fb;border:1px dashed #4a7ebb;"></i>AGV 空驶</span>
+        <span><i class="lg-box" style="background:#fefbf2;border:1px solid #d9e0e6;"></i>峰电</span>
+        <span><i class="lg-box" style="background:#fdf4f4;border:1px solid #d9e0e6;"></i>尖峰</span>
+        <span><i class="lg-box" style="background:#f2faf5;border:1px solid #d9e0e6;"></i>谷电</span>
       </div>
     </div>
 
-    <div ref="ganttContainer" class="gantt-host" :style="{ height }"></div>
+    <div v-if="solution && rows.length" class="gb-scroll" :style="{ maxHeight: height }">
+      <div class="gb-inner" :style="{ width: `${LABEL_COL_W + timelineWidthPx}px` }">
+        <!-- Sticky Ruler Header -->
+        <div class="gb-header">
+          <div class="gb-corner">
+            <span>{{ viewMode === 'machine' ? '资源 / 状态' : '工单 / 交期' }}</span>
+            <span class="gb-corner-right">工时</span>
+          </div>
+          <div class="gb-ruler" :style="{ width: `${timelineWidthPx}px` }">
+            <!-- Subtle TOU tariff indicator strip along bottom of ruler -->
+            <div
+              v-for="band in touBands"
+              :key="`tb-${band.key}`"
+              class="gb-ruler-tou"
+              :class="`tier-${band.tier.toLowerCase()}`"
+              :style="{ left: `${band.left}px`, width: `${band.width}px` }"
+            ></div>
+            <div
+              v-for="tick in ticks"
+              :key="tick.key"
+              class="gb-tick"
+              :class="{ 'is-major': tick.major }"
+              :style="{ left: `${tick.left}px` }"
+            >
+              <span v-if="tick.label" class="gb-tick-label">{{ tick.label }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Body Rows + Full-Height TOU & Grid Backdrop -->
+        <div class="gb-body">
+          <div class="gb-backdrop" :style="{ left: `${LABEL_COL_W}px`, width: `${timelineWidthPx}px` }">
+            <div
+              v-for="band in touBands"
+              :key="`bg-${band.key}`"
+              class="gb-tou-band"
+              :class="`tier-${band.tier.toLowerCase()}`"
+              :style="{ left: `${band.left}px`, width: `${band.width}px` }"
+            ></div>
+            <div
+              v-for="tick in ticks"
+              :key="`gl-${tick.key}`"
+              class="gb-gridline"
+              :class="{ 'is-major': tick.major }"
+              :style="{ left: `${tick.left}px` }"
+            ></div>
+          </div>
+
+          <div
+            v-for="row in rows"
+            :key="row.id"
+            class="gb-row"
+            :class="{
+              'is-divider': row.isDivider,
+              'is-fault': row.isFault,
+              'is-bottleneck': row.isBottleneck,
+            }"
+          >
+            <div class="gb-label" :title="row.tooltip">
+              <div class="gb-label-main">
+                <span class="gb-res-name">{{ row.name }}</span>
+                <span
+                  v-if="row.badge"
+                  class="gb-res-badge"
+                  :class="row.badgeClass"
+                >{{ row.badge }}</span>
+              </div>
+              <span class="gb-res-dur">{{ row.durText }}</span>
+            </div>
+
+            <div class="gb-lane" :style="{ width: `${timelineWidthPx}px` }">
+              <!-- Order span guide line -->
+              <div
+                v-if="row.spanGuide"
+                class="gb-span-guide"
+                :style="{ left: `${row.spanGuide.left}px`, width: `${row.spanGuide.width}px` }"
+              ></div>
+
+              <!-- Bars -->
+              <button
+                v-for="bar in row.bars"
+                :key="bar.id"
+                type="button"
+                class="gb-bar"
+                :class="bar.barClass"
+                :style="bar.style"
+                @mouseenter="onBarEnter($event, bar)"
+                @mousemove="onBarMove($event)"
+                @mouseleave="onBarLeave"
+                @click="openDetail(bar)"
+              >
+                <span v-if="bar.displayText" class="gb-bar-text">{{ bar.displayText }}</span>
+              </button>
+
+              <!-- Order due_date marker -->
+              <div
+                v-if="row.dueMarker"
+                class="gb-due-marker"
+                :class="{ 'is-late': row.dueMarker.isLate }"
+                :style="{ left: `${row.dueMarker.left}px` }"
+                :title="row.dueMarker.title"
+              ></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="gb-empty">暂无排产数据</div>
+
+    <!-- Viewport-clamped Hover Tooltip -->
+    <div
+      v-if="hoverBar"
+      class="gb-tooltip"
+      :style="tooltipStyle"
+    >
+      <div class="gb-tt-title">{{ hoverBar.detailTitle }}</div>
+      <div v-if="hoverBar.orderCode">工单：{{ hoverBar.orderCode }}</div>
+      <div>资源：{{ hoverBar.resourceName }}</div>
+      <div>时段：{{ hoverBar.clockRange }}（{{ hoverBar.tDur }} 分钟）</div>
+      <div v-if="hoverBar.transitionType">色系换型：{{ hoverBar.transitionType }}</div>
+      <div v-if="hoverBar.kwh !== undefined">估算耗电：{{ hoverBar.kwh }} 度</div>
+      <div v-if="hoverBar.isCritical" class="gb-tt-flag">关键路径工序</div>
+      <div v-if="hoverBar.isFrozen" class="gb-tt-flag">已锁定任务</div>
+    </div>
 
     <el-drawer v-model="detailOpen" :title="selectedTask?.detailTitle || '任务详情'" size="360px">
       <el-descriptions v-if="selectedTask" :column="1" border size="small">
         <el-descriptions-item label="类型">{{ selectedTask.kindLabel }}</el-descriptions-item>
         <el-descriptions-item label="工单">{{ selectedTask.orderCode || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="内容">{{ selectedTask.text }}</el-descriptions-item>
+        <el-descriptions-item v-if="selectedTask.transitionType" label="洗缸类型">
+          {{ selectedTask.transitionType }}
+        </el-descriptions-item>
+        <el-descriptions-item label="内容">{{ selectedTask.fullText || selectedTask.detailTitle }}</el-descriptions-item>
         <el-descriptions-item label="资源">{{ selectedTask.resourceName }}</el-descriptions-item>
         <el-descriptions-item label="计划时段">{{ selectedTask.clockRange }}</el-descriptions-item>
         <el-descriptions-item label="持续时长">{{ selectedTask.tDur }} 分钟</el-descriptions-item>
@@ -70,352 +194,390 @@
 </template>
 
 <script setup>
-import { nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { gantt } from 'dhtmlx-gantt'
-import { ORDER_PALETTE, energyToKwh, minToClock } from '../store'
+import { computed, ref } from 'vue'
+import { ORDER_PALETTE, energyToKwh, minToClock, store, touTierForHour } from '../store'
 
 const props = defineProps({
   solution: { type: Object, default: null },
   height: { type: String, default: '360px' },
 })
 
+const LABEL_COL_W = 248
+
 const ZOOM_OPTIONS = [
-  { value: '15m', label: '15分' },
-  { value: '30m', label: '30分' },
-  { value: '1h', label: '1小时' },
-  { value: '2h', label: '2小时' },
+  { value: '15m', label: '15分', pxPerMin: 3.2, minorStep: 15, majorStep: 60 },
+  { value: '30m', label: '30分', pxPerMin: 2.2, minorStep: 30, majorStep: 60 },
+  { value: '1h', label: '1小时', pxPerMin: 1.45, minorStep: 30, majorStep: 60 },
+  { value: '2h', label: '2小时', pxPerMin: 0.9, minorStep: 60, majorStep: 120 },
 ]
 
-const ganttContainer = ref(null)
 const viewMode = ref('machine')
 const zoomLevel = ref('1h')
 const detailOpen = ref(false)
 const selectedTask = ref(null)
+const hoverBar = ref(null)
+const pointerX = ref(0)
+const pointerY = ref(0)
 
-const BASE_MS = new Date(2026, 0, 1, 8, 0, 0).getTime()
-const minToDate = (m) => new Date(BASE_MS + Math.max(0, Number(m || 0)) * 60000)
+const activeZoom = computed(
+  () => ZOOM_OPTIONS.find((z) => z.value === zoomLevel.value) || ZOOM_OPTIONS[2]
+)
+const pxPerMin = computed(() => activeZoom.value.pxPerMin)
 
-let eventIds = []
-let initialized = false
-
-function buildScaleConfig(level) {
-  if (level === '15m') {
-    gantt.config.scales = [
-      { unit: 'hour', step: 1, format: '%H:%i' },
-      { unit: 'minute', step: 15, format: '%i' },
-    ]
-    gantt.config.min_column_width = 40
-  } else if (level === '30m') {
-    gantt.config.scales = [
-      { unit: 'hour', step: 1, format: '%H:%i' },
-      { unit: 'minute', step: 30, format: '%i' },
-    ]
-    gantt.config.min_column_width = 44
-  } else if (level === '1h') {
-    gantt.config.scales = [{ unit: 'hour', step: 1, format: '%H:%i' }]
-    gantt.config.min_column_width = 60
-  } else {
-    gantt.config.scales = [{ unit: 'hour', step: 2, format: '%H:%i' }]
-    gantt.config.min_column_width = 68
+// 估算 12px 字体下字符串像素宽度（中文略宽，宁紧勿松避免半字截断）
+function estimateTextPx(text) {
+  let w = 0
+  for (const ch of String(text || '')) {
+    w += ch.charCodeAt(0) > 127 ? 13 : 7.4
   }
+  return w
 }
 
-function initGantt() {
-  if (initialized || !ganttContainer.value) return
-  gantt.plugins({ tooltip: true })
-  gantt.config.readonly = true
-  gantt.config.drag_move = false
-  gantt.config.drag_resize = false
-  gantt.config.drag_progress = false
-  gantt.config.drag_links = false
-  gantt.config.row_height = 28
-  gantt.config.bar_height = 20
-  gantt.config.scale_height = 38
-  gantt.config.show_progress = false
-  gantt.config.fit_tasks = false
-  gantt.config.duration_unit = 'minute'
-  gantt.config.grid_resize = true
-  gantt.config.grid_width = 365
-  gantt.config.keep_grid_width = true
-  gantt.config.autofit = false
-  gantt.config.columns = [
-    { name: 'text', label: '资源 / 工序 / 指令', width: 225, min_width: 210, tree: true },
-    { name: 'meta', label: '状态', width: 78, min_width: 72, align: 'center' },
-    { name: 'tDur', label: '时长', width: 62, min_width: 58, align: 'center' },
-  ]
-  gantt.config.layout = {
-    css: 'gantt_container',
-    cols: [
-      {
-        width: 365,
-        min_width: 320,
-        rows: [
-          { view: 'grid', scrollX: 'gridScroll', scrollable: true, scrollY: 'scrollVer' },
-          { view: 'scrollbar', id: 'gridScroll', group: 'horizontal' },
-        ],
-      },
-      { resizer: true, width: 1 },
-      {
-        rows: [
-          { view: 'timeline', scrollX: 'scrollHor', scrollY: 'scrollVer' },
-          { view: 'scrollbar', id: 'scrollHor', group: 'horizontal' },
-        ],
-      },
-      { view: 'scrollbar', id: 'scrollVer' },
-    ],
+function gateBarText(barPxWidth, candidates) {
+  // 左右 padding 4px*2 + 边框 1.5px*2 + 安全余量 3px = 14px
+  const avail = Math.max(0, barPxWidth - 14)
+  for (const txt of candidates) {
+    if (!txt) continue
+    if (estimateTextPx(txt) <= avail) return txt
   }
-  buildScaleConfig(zoomLevel.value)
+  return ''
+}
 
-  gantt.templates.task_class = (_s, _e, task) => {
-    if (task.isRowParent) return 'mes-resource-row'
-    if (task.kind === 'changeover') return 'mes-op-changeover'
-    if (task.kind === 'agv_empty') return 'mes-agv-empty'
-    if (task.kind === 'agv_loaded') return 'mes-agv-loaded'
-    if (task.isFrozen) return 'mes-op-frozen'
-    if (task.isCritical) return 'mes-op-critical'
-    return 'mes-op-normal'
+const totalMinutes = computed(() => {
+  const sol = props.solution
+  if (!sol) return 360
+  let maxEnd = Math.max(60, Number(sol.cmax || 0))
+  if (viewMode.value === 'order') {
+    for (const o of sol.order_stats || []) {
+      const due = Number(o.due_date || 0)
+      if (due > maxEnd && due < maxEnd + 480) maxEnd = due
+    }
   }
+  // 向上对齐整小时并保留 30 分钟尾白
+  return Math.ceil((maxEnd + 30) / 60) * 60
+})
 
-  gantt.templates.grid_row_class = (_s, _e, task) => {
-    if (!task.isRowParent) return ''
-    if (task.rowStatus === 'FAULT') return 'mes-row-fault'
-    if (task.isBottleneck) return 'mes-row-bottleneck'
-    return 'mes-row-parent'
-  }
-  gantt.templates.task_row_class = (_s, _e, task) => {
-    if (!task.isRowParent) return ''
-    if (task.rowStatus === 'FAULT') return 'mes-row-fault'
-    if (task.isBottleneck) return 'mes-row-bottleneck'
-    return 'mes-row-parent'
-  }
+const timelineWidthPx = computed(() => Math.round(totalMinutes.value * pxPerMin.value))
 
-  gantt.templates.tooltip_text = (_s, _e, task) => {
-    if (task.isRowParent) return `<strong>${task.text}</strong>`
-    return [
-      `<strong>${task.detailTitle || task.text}</strong>`,
-      task.orderCode ? `工单：${task.orderCode}` : '',
-      `资源：${task.resourceName || '-'}`,
-      `时段：${task.clockRange}（${task.tDur} 分钟）`,
-      task.kwh !== undefined ? `估算耗电：${task.kwh} 度` : '',
-      task.isCritical ? '关键路径工序' : '',
-      task.isFrozen ? '已锁定' : '',
-    ]
-      .filter(Boolean)
-      .join('<br/>')
-  }
-
-  gantt.init(ganttContainer.value)
-
-  eventIds.push(
-    gantt.attachEvent('onTaskClick', (id) => {
-      const task = gantt.getTask(id)
-      if (task && !task.isRowParent) {
-        selectedTask.value = task
-        detailOpen.value = true
-      }
-      return true
+const ticks = computed(() => {
+  const list = []
+  const z = activeZoom.value
+  const total = totalMinutes.value
+  for (let m = 0; m <= total; m += z.minorStep) {
+    const major = m % z.majorStep === 0
+    let label = ''
+    if (major) {
+      label = minToClock(m)
+    } else if (z.value === '15m') {
+      label = `:${String((Number(store.overview?.settings?.shift_start_hour ?? 8) * 60 + m) % 60).padStart(2, '0')}`
+    } else if (z.value === '30m') {
+      label = minToClock(m)
+    }
+    list.push({
+      key: m,
+      left: Math.round(m * pxPerMin.value),
+      major,
+      label,
     })
-  )
-  initialized = true
+  }
+  return list
+})
+
+const touBands = computed(() => {
+  if (!store.overview?.settings?.tou_enabled) return []
+  const startHour = Number(store.overview?.settings?.shift_start_hour ?? 8)
+  const total = totalMinutes.value
+  const bands = []
+  let cursor = 0
+  let seq = 0
+  while (cursor < total) {
+    const absMin = startHour * 60 + cursor
+    const h = Math.floor(absMin / 60)
+    const nextHourMin = (h + 1) * 60 - startHour * 60
+    const end = Math.min(total, nextHourMin)
+    const tier = touTierForHour(h)
+    if (tier !== 'FLAT') {
+      const prev = bands[bands.length - 1]
+      if (prev && prev.tier === tier && prev.end === cursor) {
+        prev.end = end
+        prev.width = (prev.end - prev.start) * pxPerMin.value
+      } else {
+        bands.push({
+          key: seq++,
+          tier,
+          start: cursor,
+          end,
+          left: cursor * pxPerMin.value,
+          width: (end - cursor) * pxPerMin.value,
+        })
+      }
+    }
+    cursor = end
+  }
+  return bands
+})
+
+function buildOpBar(ev, resourceName, kindLabel, useOrderView, ppm) {
+  const start = Number(ev.start_time || 0)
+  const end = Math.max(start, Number(ev.end_time || 0))
+  const dur = Math.max(0, end - start)
+  const rawW = dur * ppm
+  const width = Math.max(3, rawW)
+  const fullText = useOrderView
+    ? `OP${ev.op_index} ${ev.stage_name}`
+    : `J${ev.job_id}-${ev.op_index} ${ev.stage_name}`
+  const shortText = useOrderView ? `OP${ev.op_index}` : `J${ev.job_id}-${ev.op_index}`
+  const bg = ev.is_frozen
+    ? '#6c7a89'
+    : ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length]
+
+  const candidates =
+    rawW >= 42 ? [fullText, shortText] : []
+
+  return {
+    id: `${useOrderView ? 'OOP' : 'OP'}_${ev.order_code}_${ev.op_index}`,
+    kind: 'op',
+    barClass: {
+      'gb-bar-op': true,
+      'is-frozen': Boolean(ev.is_frozen),
+      'is-critical': Boolean(ev.is_critical),
+    },
+    style: {
+      left: `${start * ppm}px`,
+      width: `${width}px`,
+      backgroundColor: bg,
+    },
+    displayText: gateBarText(rawW, candidates),
+    fullText,
+    detailTitle: `${ev.order_code} OP${ev.op_index}（${ev.stage_name}）`,
+    kindLabel,
+    orderCode: ev.order_code,
+    resourceName,
+    tDur: Math.round(dur),
+    clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
+    kwh: energyToKwh(ev.processing_energy),
+    isCritical: Boolean(ev.is_critical),
+    isFrozen: Boolean(ev.is_frozen),
+  }
 }
 
-function buildDataset(sol) {
-  const data = []
-  const links = []
-  if (!sol) return { data, links }
-  const cmax = Math.max(30, Number(sol.cmax || 30))
-  let seq = 1
+const rows = computed(() => {
+  const sol = props.solution
+  if (!sol) return []
+  const ppm = pxPerMin.value
+  const result = []
 
   if (viewMode.value === 'machine') {
     for (const m of sol.machine_stats || []) {
-      const pid = `M_${m.machine_id}`
-      data.push({
-        id: pid,
-        text: m.name,
-        meta: m.status === 'FAULT' ? '故障' : m.is_bottleneck ? '瓶颈' : `${m.utilization_pct}%`,
-        tDur: m.processing_time ? `${m.processing_time}` : '-',
-        start_date: minToDate(0),
-        end_date: minToDate(cmax),
-        open: true,
-        isRowParent: true,
-        isBottleneck: m.is_bottleneck,
-        rowStatus: m.status,
-      })
-
-      const children = []
-      for (const co of (sol.changeover_events || []).filter((c) => c.machine_id === m.machine_id)) {
-        children.push({
-          id: `CO_${seq++}`,
-          parent: pid,
-          text: '异款换型',
-          meta: '换型',
-          tDur: `${co.duration}`,
-          start_date: minToDate(co.start_time),
-          end_date: minToDate(Math.max(co.end_time, co.start_time + 1)),
+      const bars = []
+      const changeovers = (sol.changeover_events || []).filter(
+        (c) => c.machine_id === m.machine_id
+      )
+      for (let i = 0; i < changeovers.length; i++) {
+        const co = changeovers[i]
+        const start = Number(co.start_time || 0)
+        const end = Math.max(start, Number(co.end_time || 0))
+        const dur = Math.max(0, end - start)
+        const rawW = dur * ppm
+        const transLabel = co.transition_type || '异款换型'
+        bars.push({
+          id: `CO_${m.machine_id}_${i}`,
           kind: 'changeover',
-          detailTitle: `换型 M${m.machine_id}`,
-          kindLabel: '换型停台',
+          barClass: { 'gb-bar-changeover': true },
+          style: {
+            left: `${start * ppm}px`,
+            width: `${Math.max(3, rawW)}px`,
+          },
+          // 换型条永远不渲染文字，悬停/点击查看详情
+          displayText: '',
+          fullText: transLabel,
+          detailTitle: `换型 ${m.name}（${transLabel}）`,
+          kindLabel: '色系梯度换型',
+          transitionType:
+            co.from_color_label && co.to_color_label
+              ? `${co.from_color_label} -> ${co.to_color_label}（${transLabel}）`
+              : transLabel,
           orderCode: `${co.from_style} -> ${co.to_style}`,
           resourceName: m.name,
-          tStart: co.start_time,
-          tEnd: co.end_time,
-          clockRange: `${minToClock(co.start_time)} ~ ${minToClock(co.end_time)}`,
+          tDur: Math.round(dur),
+          clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
+          isCritical: false,
+          isFrozen: false,
         })
       }
-      for (const ev of (sol.op_events || []).filter((e) => e.machine_id === m.machine_id)) {
-        const col = ev.is_frozen
-          ? '#6c7a89'
-          : ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length]
-        children.push({
-          id: `OP_${ev.order_code}_${ev.op_index}`,
-          parent: pid,
-          text: `J${ev.job_id}-${ev.op_index} ${ev.stage_name}`,
-          meta: ev.is_frozen ? '锁定' : ev.is_critical ? '关键' : `AGV${ev.agv_id || 0}`,
-          tDur: `${ev.processing_time}`,
-          start_date: minToDate(ev.start_time),
-          end_date: minToDate(Math.max(ev.end_time, ev.start_time + 1)),
-          color: col,
-          kind: 'op',
-          detailTitle: `${ev.order_code} OP${ev.op_index}（${ev.stage_name}）`,
-          kindLabel: '加工工序',
-          orderCode: ev.order_code,
-          resourceName: `${m.name}（${ev.agv_id ? 'AGV' + ev.agv_id : '同机免运'}）`,
-          tStart: ev.start_time,
-          tEnd: ev.end_time,
-          clockRange: `${minToClock(ev.start_time)} ~ ${minToClock(ev.end_time)}`,
-          kwh: energyToKwh(ev.processing_energy),
-          isCritical: Boolean(ev.is_critical),
-          isFrozen: Boolean(ev.is_frozen),
-        })
+
+      const ops = (sol.op_events || []).filter((e) => e.machine_id === m.machine_id)
+      for (const ev of ops) {
+        bars.push(
+          buildOpBar(
+            ev,
+            `${m.name}（${ev.agv_id ? 'AGV' + ev.agv_id : '同机免运'}）`,
+            '加工工序',
+            false,
+            ppm
+          )
+        )
       }
-      children.sort((a, b) => a.tStart - b.tStart)
-      data.push(...children)
+
+      const badge =
+        m.status === 'FAULT'
+          ? '故障'
+          : m.is_bottleneck
+            ? '瓶颈'
+            : `${m.utilization_pct}%`
+      const badgeClass =
+        m.status === 'FAULT'
+          ? 'is-danger'
+          : m.is_bottleneck
+            ? 'is-warn'
+            : 'is-muted'
+
+      result.push({
+        id: `M_${m.machine_id}`,
+        name: m.name,
+        badge,
+        badgeClass,
+        durText: m.processing_time ? `${Math.round(m.processing_time)}分` : '-',
+        isFault: m.status === 'FAULT',
+        isBottleneck: Boolean(m.is_bottleneck) && m.status !== 'FAULT',
+        isDivider: false,
+        tooltip: `${m.name}｜状态：${badge}｜加工时长：${Math.round(m.processing_time || 0)} 分钟`,
+        bars,
+      })
     }
 
-    for (const a of sol.agv_stats || []) {
-      const pid = `A_${a.agv_id}`
-      data.push({
-        id: pid,
-        text: a.name,
-        meta: `${a.trips}趟`,
-        tDur: `${a.loaded_time}`,
-        start_date: minToDate(0),
-        end_date: minToDate(cmax),
-        open: true,
-        isRowParent: true,
-      })
-
-      const agvChildren = []
-      for (const leg of (sol.agv_events || []).filter((g) => g.agv_id === a.agv_id)) {
+    const agvs = sol.agv_stats || []
+    agvs.forEach((a, idx) => {
+      const bars = []
+      const legs = (sol.agv_events || []).filter((g) => g.agv_id === a.agv_id)
+      for (let i = 0; i < legs.length; i++) {
+        const leg = legs[i]
         const isLoad = leg.leg_type === 'loaded'
+        const start = Number(leg.start_time || 0)
+        const end = Math.max(start, Number(leg.end_time || 0))
+        const dur = Math.max(0, end - start)
+        const rawW = dur * ppm
         const fromTxt = leg.from_loc === 0 ? 'LU' : `M${leg.from_loc}`
         const toTxt = leg.to_loc === 0 ? 'LU' : `M${leg.to_loc}`
-        agvChildren.push({
-          id: `LEG_${seq++}`,
-          parent: pid,
-          text: isLoad ? `重载 J${leg.job_id}-${leg.op_index}` : '空驶',
-          meta: `${fromTxt}->${toTxt}`,
-          tDur: `${leg.duration}`,
-          start_date: minToDate(leg.start_time),
-          end_date: minToDate(Math.max(leg.end_time, leg.start_time + 1)),
-          color: isLoad
-            ? ORDER_PALETTE[(Number(leg.job_id) - 1) % ORDER_PALETTE.length]
-            : '#eaf2fb',
+        const loadTxt = `J${leg.job_id}`
+        bars.push({
+          id: `LEG_${a.agv_id}_${i}`,
           kind: isLoad ? 'agv_loaded' : 'agv_empty',
+          barClass: {
+            'gb-bar-agv-loaded': isLoad,
+            'gb-bar-agv-empty': !isLoad,
+          },
+          style: {
+            left: `${start * ppm}px`,
+            width: `${Math.max(3, rawW)}px`,
+            ...(isLoad
+              ? {
+                  backgroundColor:
+                    ORDER_PALETTE[(Number(leg.job_id) - 1) % ORDER_PALETTE.length],
+                }
+              : {}),
+          },
+          // 空驶永远不写字；重载仅在宽于 36px 且估算文字放得下时显示 J{id}
+          displayText: isLoad && rawW >= 36 ? gateBarText(rawW, [loadTxt]) : '',
+          fullText: isLoad
+            ? `重载 J${leg.job_id}-${leg.op_index} (${fromTxt}->${toTxt})`
+            : `空驶 (${fromTxt}->${toTxt})`,
           detailTitle: `${a.name}（${isLoad ? '重载' : '空驶'}）`,
           kindLabel: isLoad ? 'AGV 重载' : 'AGV 空驶',
           orderCode: `J${leg.job_id} OP${leg.op_index}`,
           resourceName: `${a.name} (${fromTxt} -> ${toTxt})`,
-          tStart: leg.start_time,
-          tEnd: leg.end_time,
-          clockRange: `${minToClock(leg.start_time)} ~ ${minToClock(leg.end_time)}`,
+          tDur: Math.round(dur),
+          clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
+          isCritical: false,
+          isFrozen: false,
         })
       }
-      agvChildren.sort((x, y) => x.tStart - y.tStart)
-      data.push(...agvChildren)
-    }
+
+      result.push({
+        id: `A_${a.agv_id}`,
+        name: a.name,
+        badge: `${a.trips}趟`,
+        badgeClass: 'is-muted',
+        durText: `${Math.round(a.loaded_time || 0)}分`,
+        isFault: false,
+        isBottleneck: false,
+        isDivider: idx === 0 && result.length > 0,
+        tooltip: `${a.name}｜任务：${a.trips} 趟｜重载时长：${Math.round(a.loaded_time || 0)} 分钟`,
+        bars,
+      })
+    })
   } else {
     for (const o of sol.order_stats || []) {
-      const pid = `O_${o.order_code}`
-      data.push({
-        id: pid,
-        text: o.order_code,
-        meta: o.on_time ? '准时' : `延期+${o.delay || 0}`,
-        tDur: `${o.processing_time}`,
-        start_date: minToDate(o.start_time),
-        end_date: minToDate(Math.max(o.completion_time, o.start_time + 1)),
-        open: true,
-        isRowParent: true,
-        rowStatus: o.on_time ? 'ONLINE' : 'FAULT',
-      })
       const ops = (sol.op_events || [])
         .filter((e) => e.order_code === o.order_code)
         .sort((a, b) => a.op_index - b.op_index)
-      let prevId = null
-      for (const ev of ops) {
-        const id = `OOP_${o.order_code}_${ev.op_index}`
-        data.push({
-          id,
-          parent: pid,
-          text: `OP${ev.op_index} ${ev.stage_name}`,
-          meta: `M${ev.machine_id}`,
-          tDur: `${ev.processing_time}`,
-          start_date: minToDate(ev.start_time),
-          end_date: minToDate(Math.max(ev.end_time, ev.start_time + 1)),
-          color: ev.is_frozen
-            ? '#6c7a89'
-            : ORDER_PALETTE[(Number(ev.job_id) - 1) % ORDER_PALETTE.length],
-          kind: 'op',
-          detailTitle: `${o.order_code} OP${ev.op_index}`,
-          kindLabel: '工单工序',
-          orderCode: o.order_code,
-          resourceName: `M${ev.machine_id}`,
-          tStart: ev.start_time,
-          tEnd: ev.end_time,
-          clockRange: `${minToClock(ev.start_time)} ~ ${minToClock(ev.end_time)}`,
-          kwh: energyToKwh(ev.processing_energy),
-          isCritical: Boolean(ev.is_critical),
-          isFrozen: Boolean(ev.is_frozen),
-        })
-        if (prevId) links.push({ id: `L_${prevId}_${id}`, source: prevId, target: id, type: '0' })
-        prevId = id
-      }
+      const bars = ops.map((ev) =>
+        buildOpBar(ev, `M${ev.machine_id}`, '工单工序', true, ppm)
+      )
+      const spanStart = Number(o.start_time || 0)
+      const spanEnd = Math.max(spanStart, Number(o.completion_time || 0))
+      const due = Number(o.due_date || 0)
+      const isLate = !o.on_time
+
+      result.push({
+        id: `O_${o.order_code}`,
+        name: o.order_code,
+        badge: isLate ? `延期+${Math.round(o.delay || 0)}` : '准时',
+        badgeClass: isLate ? 'is-danger' : 'is-success',
+        durText: `${Math.round(o.processing_time || 0)}分`,
+        isFault: isLate,
+        isBottleneck: false,
+        isDivider: false,
+        tooltip: `${o.order_code}｜${o.fabric_name || o.style_code || ''}｜交期 ${minToClock(due)}`,
+        spanGuide:
+          spanEnd > spanStart
+            ? { left: spanStart * ppm, width: (spanEnd - spanStart) * ppm }
+            : null,
+        dueMarker:
+          due > 0 && due <= totalMinutes.value
+            ? {
+                left: due * ppm,
+                isLate,
+                title: `交期 ${minToClock(due)}${isLate ? `（延期 ${Math.round(o.delay || 0)} 分钟）` : '（准时）'}`,
+              }
+            : null,
+        bars,
+      })
     }
   }
-  return { data, links }
+
+  return result
+})
+
+const tooltipStyle = computed(() => {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900
+  const boxW = 240
+  const boxH = 148
+  const left =
+    pointerX.value + 14 + boxW > vw ? Math.max(8, pointerX.value - boxW - 10) : pointerX.value + 14
+  const top =
+    pointerY.value + 14 + boxH > vh ? Math.max(8, pointerY.value - boxH - 10) : pointerY.value + 14
+  return { left: `${left}px`, top: `${top}px` }
+})
+
+function onBarEnter(e, bar) {
+  pointerX.value = e.clientX
+  pointerY.value = e.clientY
+  hoverBar.value = bar
 }
 
-function rebuildChart() {
-  if (!initialized || !props.solution) return
-  gantt.clearAll()
-  gantt.config.start_date = minToDate(0)
-  gantt.config.end_date = minToDate(Math.max(60, Number(props.solution.cmax || 60) + 30))
-  gantt.parse(buildDataset(props.solution))
-  gantt.render()
+function onBarMove(e) {
+  pointerX.value = e.clientX
+  pointerY.value = e.clientY
 }
 
-function switchMode(mode) {
-  viewMode.value = mode
-  rebuildChart()
+function onBarLeave() {
+  hoverBar.value = null
 }
 
-function setZoom(level) {
-  zoomLevel.value = level
-  if (!initialized) return
-  buildScaleConfig(level)
-  gantt.render()
+function openDetail(bar) {
+  selectedTask.value = bar
+  detailOpen.value = true
 }
-
-function expandAll() {
-  if (initialized) gantt.eachTask((t) => { if (t.isRowParent) gantt.open(t.id) })
-}
-
-function collapseAll() {
-  if (initialized) gantt.eachTask((t) => { if (t.isRowParent) gantt.close(t.id) })
-}
-
-watch(() => props.solution, async () => { await nextTick(); initGantt(); rebuildChart() }, { immediate: true })
-onMounted(async () => { await nextTick(); initGantt(); if (props.solution) rebuildChart() })
-onActivated(async () => { await nextTick(); if (initialized) gantt.render() })
-onBeforeUnmount(() => { eventIds.forEach((id) => gantt.detachEvent(id)); eventIds = []; initialized = false })
 </script>

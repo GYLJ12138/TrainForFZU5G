@@ -34,10 +34,11 @@ export const store = reactive({
   dataVersion: 0,
 })
 
-// 将求解器分钟数（以今日 08:00 开班为起点）换算为车间挂钟时刻
+// 将求解器分钟数（以车间开班时刻为起点）换算为挂钟时刻
 export function minToClock(minutes, withDay = false) {
+  const startH = Number(store.overview?.settings?.shift_start_hour ?? 8)
   const m = Math.max(0, Math.round(Number(minutes || 0)))
-  const total = 8 * 60 + m
+  const total = startH * 60 + m
   const dayOffset = Math.floor(total / (24 * 60))
   const inDay = total % (24 * 60)
   const hh = String(Math.floor(inDay / 60)).padStart(2, '0')
@@ -46,6 +47,35 @@ export function minToClock(minutes, withDay = false) {
   if (dayOffset === 0) return `今日 ${hh}:${mm}`
   if (dayOffset === 1) return `次日 ${hh}:${mm}`
   return `第${dayOffset + 1}天 ${hh}:${mm}`
+}
+
+export function colorGroupMeta(cg) {
+  const map = {
+    LIGHT: { text: '浅色', color: '#e8eef5', border: '#c5d2e0' },
+    MEDIUM: { text: '中色', color: '#d0dae5', border: '#9eb0c4' },
+    DARK: { text: '深色', color: '#2f4052', border: '#1d2d3e' },
+  }
+  return map[cg] || map.MEDIUM
+}
+
+export function materialTagMeta(ms) {
+  const map = {
+    READY: { type: 'success', text: '已齐套' },
+    PARTIAL: { type: 'warning', text: '部分到料' },
+    SHORTAGE: { type: 'danger', text: '缺料' },
+  }
+  return map[ms] || map.READY
+}
+
+export function touTierForHour(hour) {
+  const sched = store.overview?.settings?.tou_schedule || []
+  const h = ((Math.floor(hour) % 24) + 24) % 24
+  for (const seg of sched) {
+    if (h >= seg.start_hour && h < seg.end_hour) {
+      return seg.tier || 'FLAT'
+    }
+  }
+  return 'FLAT'
 }
 
 export function formatDurationHours(minutes) {

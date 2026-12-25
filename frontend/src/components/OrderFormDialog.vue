@@ -65,6 +65,15 @@
             </el-select>
           </el-form-item>
         </el-col>
+        <el-col :span="12">
+          <el-form-item label="染整色系">
+            <el-select v-model="form.color_group" style="width: 100%;">
+              <el-option label="浅色 / 本白" value="LIGHT" />
+              <el-option label="中色" value="MEDIUM" />
+              <el-option label="深色 / 靛蓝" value="DARK" />
+            </el-select>
+          </el-form-item>
+        </el-col>
       </el-row>
     </el-form>
 
@@ -98,6 +107,7 @@ const form = reactive({
   num_ops: 4,
   due_date: undefined,
   priority: 'NORMAL',
+  color_group: 'MEDIUM',
 })
 
 const isEdit = computed(() => Boolean(props.order))
@@ -115,6 +125,7 @@ function resetForm() {
     form.num_ops = props.order.op_count
     form.due_date = props.order.due_date
     form.priority = props.order.priority
+    form.color_group = props.order.color_group || 'MEDIUM'
   } else {
     form.order_code = ''
     form.style_code = ''
@@ -123,6 +134,7 @@ function resetForm() {
     form.num_ops = props.isRush ? 3 : 4
     form.due_date = undefined
     form.priority = props.isRush ? 'URGENT' : 'NORMAL'
+    form.color_group = 'MEDIUM'
   }
 }
 
@@ -142,6 +154,7 @@ async function submit() {
       batch_meters: form.batch_meters,
       due_date: form.due_date || null,
       priority: form.priority,
+      color_group: form.color_group,
     }
     if (isEdit.value) {
       await api.updateOrder(props.order.id, payload)

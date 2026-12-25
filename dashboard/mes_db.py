@@ -35,6 +35,34 @@ PRESET_CATALOG = [
     {"key": "TX05", "name": "TX05_全工序大规模", "label": "TX05 全工序大规模（15单 / 10机）"},
 ]
 
+# 纺织/染整工业标准 24 小时峰谷分时电价（元/kWh）
+DEFAULT_TOU_SCHEDULE: List[Dict[str, Any]] = [
+    {"start_hour": 0, "end_hour": 8, "tier": "VALLEY", "label": "谷段", "price": 0.38},
+    {"start_hour": 8, "end_hour": 11, "tier": "FLAT", "label": "平段", "price": 0.72},
+    {"start_hour": 11, "end_hour": 14, "tier": "PEAK", "label": "峰段", "price": 1.08},
+    {"start_hour": 14, "end_hour": 18, "tier": "FLAT", "label": "平段", "price": 0.72},
+    {"start_hour": 18, "end_hour": 22, "tier": "SHARP", "label": "尖峰", "price": 1.25},
+    {"start_hour": 22, "end_hour": 24, "tier": "VALLEY", "label": "谷段", "price": 0.38},
+]
+
+COLOR_GROUPS = ("LIGHT", "MEDIUM", "DARK")
+MATERIAL_STATUSES = ("READY", "SHORTAGE", "PARTIAL")
+
+
+def infer_color_group(fabric_name: str = "", style_code: str = "") -> str:
+    txt = f"{fabric_name} {style_code}".upper()
+    if any(k in txt for k in ("牛仔", "靛蓝", "羊绒", "防风", "DNM", "CSH", "OUT")):
+        return "DARK"
+    if any(k in txt for k in ("精梳棉", "府绸", "天丝", "COT", "POP", "LYO")):
+        return "LIGHT"
+    return "MEDIUM"
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
 
 def _now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -69,6 +97,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             energy_to_kwh REAL NOT NULL,
             use_changeover INTEGER NOT NULL,
             active_preset TEXT NOT NULL,
+            shift_start_hour INTEGER NOT NULL DEFAULT 8,
+            tou_enabled INTEGER NOT NULL DEFAULT 1,
+            tou_schedule_json TEXT NOT NULL DEFAULT '[]',
             updated_at TEXT NOT NULL
         );
 
@@ -108,6 +139,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             priority TEXT NOT NULL DEFAULT 'NORMAL',
             status TEXT NOT NULL DEFAULT 'DRAFT',
             is_rush INTEGER NOT NULL DEFAULT 0,
+            color_group TEXT NOT NULL DEFAULT 'MEDIUM',
+            material_status TEXT NOT NULL DEFAULT 'READY',
+            material_note TEXT NOT NULL DEFAULT '',
             operations_json TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
@@ -165,6 +199,19 @@ def _create_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    # 兼容既有 v1.0 SQLite 库的安全增量迁移
+    default_tou_json = json.dumps(DEFAULT_TOU_SCHEDULE, ensure_ascii=False)
+    _ensure_column(conn, "workshop_settings", "shift_start_hour", "INTEGER NOT NULL DEFAULT 8")
+    _ensure_column(conn, "workshop_settings", "tou_enabled", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(conn, "workshop_settings", "tou_schedule_json", f"TEXT NOT NULL DEFAULT '{default_tou_json}'")
+    order_cols_before = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+    _ensure_column(conn, "orders", "color_group", "TEXT NOT NULL DEFAULT 'MEDIUM'")
+    _ensure_column(conn, "orders", "material_status", "TEXT NOT NULL DEFAULT 'READY'")
+    _ensure_column(conn, "orders", "material_note", "TEXT NOT NULL DEFAULT ''")
+    if "color_group" not in order_cols_before:
+        for r in conn.execute("SELECT id, fabric_name, style_code FROM orders").fetchall():
+            cg = infer_color_group(r["fabric_name"], r["style_code"])
+            conn.execute("UPDATE orders SET color_group=? WHERE id=?", (cg, r["id"]))
 
 
 def add_log(
@@ -242,10 +289,20 @@ def seed_from_preset(
         conn.execute(
             """
             INSERT OR REPLACE INTO workshop_settings
-                (id, plant_name, elec_price_rmb, energy_to_kwh, use_changeover, active_preset, updated_at)
-            VALUES (1, ?, ?, ?, ?, ?, ?)
+                (id, plant_name, elec_price_rmb, energy_to_kwh, use_changeover, active_preset, shift_start_hour, tou_enabled, tou_schedule_json, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            ("智能纺织一厂 · 染整织造协同车间", 0.85, 0.02, 1 if inst.use_changeover else 0, inst.name, ts),
+            (
+                "智能纺织一厂 · 染整织造协同车间",
+                0.85,
+                0.02,
+                1 if inst.use_changeover else 0,
+                inst.name,
+                8,
+                1,
+                json.dumps(DEFAULT_TOU_SCHEDULE, ensure_ascii=False),
+                ts,
+            ),
         )
 
         for m in inst.machines:
@@ -285,11 +342,12 @@ def seed_from_preset(
                 }
                 for op in o.operations
             ]
+            color_group = infer_color_group(o.fabric_name, o.style_code)
             conn.execute(
                 """
                 INSERT INTO orders
-                    (order_code, style_code, fabric_name, batch_meters, due_date, priority, status, is_rush, operations_json, created_at)
-                VALUES (?, ?, ?, ?, ?, 'NORMAL', 'DRAFT', 0, ?, ?)
+                    (order_code, style_code, fabric_name, batch_meters, due_date, priority, status, is_rush, color_group, material_status, material_note, operations_json, created_at)
+                VALUES (?, ?, ?, ?, ?, 'NORMAL', 'DRAFT', 0, ?, 'READY', '', ?, ?)
                 """,
                 (
                     o.order_code,
@@ -297,6 +355,7 @@ def seed_from_preset(
                     o.fabric_name,
                     int(o.batch_meters),
                     float(due_map[o.job_id]),
+                    color_group,
                     json.dumps(ops_payload, ensure_ascii=False),
                     ts,
                 ),
@@ -331,14 +390,52 @@ def init_db(db_path: Optional[Path | str] = None, default_preset: str = "TX03_�
 
 # -------------------- Workshop Settings --------------------
 
+def _validate_tou_schedule(schedule: Any) -> List[Dict[str, Any]]:
+    if not isinstance(schedule, list) or not schedule:
+        raise ValueError("分时电价时段表不能为空")
+    cleaned: List[Dict[str, Any]] = []
+    valid_tiers = {"VALLEY": "谷段", "FLAT": "平段", "PEAK": "峰段", "SHARP": "尖峰"}
+    for seg in schedule:
+        s_h = int(seg.get("start_hour", 0))
+        e_h = int(seg.get("end_hour", 0))
+        tier = str(seg.get("tier", "FLAT")).upper()
+        price = float(seg.get("price", 0.0))
+        if not (0 <= s_h < e_h <= 24):
+            raise ValueError(f"分时电价时段不合法: {s_h}-{e_h}")
+        if tier not in valid_tiers:
+            raise ValueError(f"未知电价档位: {tier}")
+        if price <= 0:
+            raise ValueError("分时电价单价必须大于 0")
+        cleaned.append(
+            {
+                "start_hour": s_h,
+                "end_hour": e_h,
+                "tier": tier,
+                "label": str(seg.get("label") or valid_tiers[tier]),
+                "price": round(price, 3),
+            }
+        )
+    cleaned.sort(key=lambda x: x["start_hour"])
+    return cleaned
+
+
 def get_settings(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
     with get_conn(db_path) as conn:
+        _create_schema(conn)
         row = conn.execute("SELECT * FROM workshop_settings WHERE id = 1").fetchone()
     if row is None:
         init_db(db_path)
         return get_settings(db_path)
     d = dict(row)
     d["use_changeover"] = bool(d["use_changeover"])
+    d["shift_start_hour"] = int(d.get("shift_start_hour", 8))
+    d["tou_enabled"] = bool(d.get("tou_enabled", 1))
+    raw_tou = d.pop("tou_schedule_json", None)
+    try:
+        parsed = json.loads(raw_tou) if raw_tou else []
+        d["tou_schedule"] = parsed if parsed else list(DEFAULT_TOU_SCHEDULE)
+    except Exception:
+        d["tou_schedule"] = list(DEFAULT_TOU_SCHEDULE)
     return d
 
 
@@ -348,22 +445,42 @@ def update_settings(payload: Dict[str, Any], db_path: Optional[Path | str] = Non
     elec_price = float(payload.get("elec_price_rmb", cur["elec_price_rmb"]))
     energy_to_kwh = float(payload.get("energy_to_kwh", cur["energy_to_kwh"]))
     use_co = 1 if payload.get("use_changeover", cur["use_changeover"]) else 0
+    shift_start_hour = int(payload.get("shift_start_hour", cur["shift_start_hour"]))
+    tou_enabled = 1 if payload.get("tou_enabled", cur["tou_enabled"]) else 0
+    if not (0 <= shift_start_hour <= 23):
+        raise ValueError("开班时刻须在 0~23 之间")
     if elec_price <= 0 or energy_to_kwh <= 0:
         raise ValueError("电价与能耗折算系数必须大于 0")
+    tou_schedule = (
+        _validate_tou_schedule(payload["tou_schedule"])
+        if "tou_schedule" in payload and payload["tou_schedule"] is not None
+        else cur["tou_schedule"]
+    )
     ts = _now_str()
     with get_conn(db_path) as conn:
+        _create_schema(conn)
         conn.execute(
             """
             UPDATE workshop_settings
-            SET plant_name=?, elec_price_rmb=?, energy_to_kwh=?, use_changeover=?, updated_at=?
+            SET plant_name=?, elec_price_rmb=?, energy_to_kwh=?, use_changeover=?,
+                shift_start_hour=?, tou_enabled=?, tou_schedule_json=?, updated_at=?
             WHERE id=1
             """,
-            (plant_name, elec_price, energy_to_kwh, use_co, ts),
+            (
+                plant_name,
+                elec_price,
+                energy_to_kwh,
+                use_co,
+                shift_start_hour,
+                tou_enabled,
+                json.dumps(tou_schedule, ensure_ascii=False),
+                ts,
+            ),
         )
         add_log(
             "MASTER",
             "INFO",
-            f"更新车间参数：电价 ¥{elec_price:.2f}/kWh，折算 {energy_to_kwh}，异款换型={'启用' if use_co else '关闭'}",
+            f"更新车间参数：开班 {shift_start_hour:02d}:00，分时电价={'启用' if tou_enabled else '关闭'}，均价 ¥{elec_price:.2f}/度",
             conn=conn,
         )
         conn.commit()
@@ -614,6 +731,9 @@ def update_agv(agv_id: int, payload: Dict[str, Any], db_path: Optional[Path | st
 def _deserialize_order(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
     d["is_rush"] = bool(d["is_rush"])
+    d["color_group"] = d.get("color_group") or infer_color_group(d.get("fabric_name", ""), d.get("style_code", ""))
+    d["material_status"] = d.get("material_status") or "READY"
+    d["material_note"] = d.get("material_note") or ""
     d["operations"] = json.loads(d.pop("operations_json"))
     d["op_count"] = len(d["operations"])
     return d
@@ -702,13 +822,21 @@ def create_order(
         if due_date <= 0:
             raise ValueError("交期必须大于 0")
 
+        color_group = str(payload.get("color_group") or "").upper()
+        if color_group not in COLOR_GROUPS:
+            color_group = infer_color_group(fabric_name, style_code)
+        material_status = str(payload.get("material_status") or "READY").upper()
+        if material_status not in MATERIAL_STATUSES:
+            material_status = "READY"
+        material_note = str(payload.get("material_note") or "").strip()
+
         ts = _now_str()
         try:
             cur = conn.execute(
                 """
                 INSERT INTO orders
-                    (order_code, style_code, fabric_name, batch_meters, due_date, priority, status, is_rush, operations_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)
+                    (order_code, style_code, fabric_name, batch_meters, due_date, priority, status, is_rush, color_group, material_status, material_note, operations_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     order_code,
@@ -718,6 +846,9 @@ def create_order(
                     due_date,
                     priority,
                     1 if is_rush else 0,
+                    color_group,
+                    material_status,
+                    material_note,
                     json.dumps(ops, ensure_ascii=False),
                     ts,
                 ),
@@ -759,23 +890,76 @@ def update_order(order_id: int, payload: Dict[str, Any], db_path: Optional[Path 
         if "operations" in payload and isinstance(payload["operations"], list) and payload["operations"]:
             ops_json = json.dumps(payload["operations"], ensure_ascii=False)
 
+        color_group = str(payload.get("color_group", cur_d.get("color_group") or "MEDIUM")).upper()
+        if color_group not in COLOR_GROUPS:
+            color_group = cur_d.get("color_group") or "MEDIUM"
+        material_status = str(payload.get("material_status", cur_d.get("material_status") or "READY")).upper()
+        if material_status not in MATERIAL_STATUSES:
+            material_status = cur_d.get("material_status") or "READY"
+        material_note = str(payload.get("material_note", cur_d.get("material_note") or "")).strip()
+
         conn.execute(
             """
             UPDATE orders
-            SET style_code=?, fabric_name=?, batch_meters=?, due_date=?, priority=?, status=?, operations_json=?
+            SET style_code=?, fabric_name=?, batch_meters=?, due_date=?, priority=?, status=?,
+                color_group=?, material_status=?, material_note=?, operations_json=?
             WHERE id=?
             """,
-            (style_code, fabric_name, batch_meters, due_date, priority, status, ops_json, order_id),
+            (
+                style_code,
+                fabric_name,
+                batch_meters,
+                due_date,
+                priority,
+                status,
+                color_group,
+                material_status,
+                material_note,
+                ops_json,
+                order_id,
+            ),
         )
         add_log(
             "ORDER",
             "INFO",
-            f"更新订单 {cur_d['order_code']}（交期={due_date}，优先级={priority}，产量={batch_meters}m）",
+            f"更新订单 {cur_d['order_code']}（交期={due_date}，色系={color_group}，齐套={material_status}）",
             conn=conn,
         )
         conn.commit()
         row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
     return _deserialize_order(row)
+
+
+def set_order_material_status(
+    order_id: int,
+    material_status: str,
+    material_note: str = "",
+    db_path: Optional[Path | str] = None,
+) -> Dict[str, Any]:
+    st = str(material_status or "READY").upper().strip()
+    if st not in MATERIAL_STATUSES:
+        raise ValueError(f"不支持的齐套状态: {material_status}")
+    with get_conn(db_path) as conn:
+        _create_schema(conn)
+        cur = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        if cur is None:
+            raise ValueError(f"订单 #{order_id} 不存在")
+        note_clean = material_note.strip()
+        conn.execute(
+            "UPDATE orders SET material_status=?, material_note=? WHERE id=?",
+            (st, note_clean, order_id),
+        )
+        label_map = {"READY": "已齐套", "SHORTAGE": "缺料", "PARTIAL": "部分到料"}
+        add_log(
+            "ORDER",
+            "WARN" if st == "SHORTAGE" else "INFO",
+            f"工单 {cur['order_code']} 物料状态变更为「{label_map[st]}」" + (f"（{note_clean}）" if note_clean else ""),
+            {"order_id": order_id, "material_status": st},
+            conn=conn,
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+    return {"order": _deserialize_order(row), "alerts": get_pending_alerts(db_path)}
 
 
 def delete_order(order_id: int, db_path: Optional[Path | str] = None) -> Dict[str, Any]:
@@ -1161,6 +1345,17 @@ def execute_dispatch_action(
         if action == "start":
             if t["status"] == "DONE":
                 raise ValueError("已完工派工单不可重复开工")
+            # 物料齐套硬拦截：缺料工单禁止开工生产
+            if t["task_type"] == "MACHINE" and t["order_id"]:
+                ord_row = conn.execute(
+                    "SELECT order_code, material_status, material_note FROM orders WHERE id=?",
+                    (t["order_id"],),
+                ).fetchone()
+                if ord_row and ord_row["material_status"] == "SHORTAGE":
+                    reason = ord_row["material_note"] or "缺料待补"
+                    raise ValueError(
+                        f"订单 {ord_row['order_code']} 物料未齐套（{reason}），禁止开工，请先在生产工单页确认齐套"
+                    )
             actual_start = t["planned_start"] if t["actual_start"] is None else t["actual_start"]
             conn.execute(
                 "UPDATE dispatch_tasks SET status='RUNNING', locked=1, actual_start=?, operator_note=? WHERE task_id=?",
@@ -1239,6 +1434,12 @@ def get_pending_alerts(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
         blocked_cnt = conn.execute("SELECT COUNT(*) FROM dispatch_tasks WHERE status='BLOCKED'").fetchone()[0]
         delayed_cnt = conn.execute("SELECT COUNT(*) FROM dispatch_tasks WHERE status='DELAYED'").fetchone()[0]
         has_pub = conn.execute("SELECT COUNT(*) FROM schedule_runs WHERE is_published=1").fetchone()[0] > 0
+        shortage_orders = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, order_code, material_note, status FROM orders WHERE material_status='SHORTAGE' ORDER BY id ASC"
+            ).fetchall()
+        ]
 
     rush_unscheduled = [o for o in draft_orders if o["is_rush"]]
     reasons: List[str] = []
@@ -1247,6 +1448,8 @@ def get_pending_alerts(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
         reasons.append(f"{len(fault_machines)} 台机台故障停机（{names}）")
     if blocked_cnt:
         reasons.append(f"{blocked_cnt} 条待执行派工因故障阻塞")
+    if shortage_orders:
+        reasons.append(f"{len(shortage_orders)} 张工单物料缺料待补")
     if rush_unscheduled:
         reasons.append(f"{len(rush_unscheduled)} 张紧急插单尚未排产")
     elif draft_orders and has_pub:
@@ -1262,5 +1465,7 @@ def get_pending_alerts(db_path: Optional[Path | str] = None) -> Dict[str, Any]:
         "fault_machines": fault_machines,
         "blocked_tasks_count": int(blocked_cnt),
         "delayed_tasks_count": int(delayed_cnt),
+        "shortage_orders": shortage_orders,
+        "shortage_count": len(shortage_orders),
         "reasons": reasons,
     }
