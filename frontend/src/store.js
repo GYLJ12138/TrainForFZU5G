@@ -2,6 +2,7 @@ import { reactive } from 'vue'
 import { api } from './api'
 
 export const WORKSPACES = [
+  { key: 'cockpit', label: '车间总览' },
   { key: 'sequencer', label: '排产计划' },
   { key: 'orders', label: '生产工单' },
   { key: 'pod', label: '车间工位' },
@@ -45,7 +46,7 @@ const initialRole = detectInitialRole()
 const initialTouch = detectInitialTouch(initialRole)
 
 export const store = reactive({
-  activeView: initialRole === 'operator' ? 'pod' : 'sequencer',
+  activeView: initialRole === 'operator' ? 'pod' : 'cockpit',
   requestedDockTab: '',
   role: initialRole,
   touchMode: initialTouch,

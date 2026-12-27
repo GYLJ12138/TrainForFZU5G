@@ -123,6 +123,9 @@ def test_tou_kwh_alignment_with_frozen_tasks(isolated_db: Path) -> None:
     assert sol["frozen_count"] >= 1
     tou_sum = sum(v["kwh"] for v in sol["tou_breakdown"].values())
     assert abs(tou_sum - sol["estimated_kwh"]) <= 0.15
+    assert isinstance(sol.get("hourly_profile"), list) and len(sol["hourly_profile"]) >= 8
+    ws = server.mes_workshop()
+    assert len(ws.get("changeover_rules", [])) == 3
 
 
 def test_reassign_changeover_hard_check_and_agv_recompute(isolated_db: Path) -> None:

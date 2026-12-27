@@ -102,6 +102,47 @@
         </el-row>
       </el-tab-pane>
 
+      <el-tab-pane label="色系换型规则" name="changeover">
+        <el-row :gutter="16">
+          <el-col :xs="24" :lg="11">
+            <div style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">染整色系梯度换型系数矩阵（前道色系 → 后道色系）</div>
+            <el-table :data="changeoverRules" border size="small">
+              <el-table-column prop="from_label" label="前道 \ 后道" width="96" align="center">
+                <template #default="{ row }"><strong>{{ row.from_label }}</strong></template>
+              </el-table-column>
+              <el-table-column
+                v-for="idx in [0, 1, 2]"
+                :key="idx"
+                :label="['浅色', '中色', '深色'][idx]"
+                align="center"
+              >
+                <template #default="{ row }">
+                  <div style="font-weight: 600;">{{ row.cells[idx]?.multiplier }}×</div>
+                  <div class="sap-meta-text" style="font-size: 11px;">{{ row.cells[idx]?.rule_label }}</div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-col>
+          <el-col :xs="24" :lg="13">
+            <div style="font-size: 13px; font-weight: 600; margin-bottom: 8px;">各机台换型实际工时（分钟）</div>
+            <el-table :data="machines" border size="small">
+              <el-table-column prop="name" label="机台" min-width="145" />
+              <el-table-column prop="changeover_time" label="基准换型" width="85" align="right">
+                <template #default="{ row }">{{ row.changeover_time }} 分</template>
+              </el-table-column>
+              <el-table-column label="浅→深 (0.8×)" width="102" align="right">
+                <template #default="{ row }">{{ (row.changeover_time * 0.8).toFixed(1) }} 分</template>
+              </el-table-column>
+              <el-table-column label="深→浅洗缸 (1.5×)" width="122" align="right">
+                <template #default="{ row }">
+                  <span style="color: #aa0808; font-weight: 600;">{{ (row.changeover_time * 1.5).toFixed(1) }} 分</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-col>
+        </el-row>
+      </el-tab-pane>
+
       <el-tab-pane label="运输耗时矩阵" name="matrix">
         <el-table :data="matrixRows" border size="small">
           <el-table-column prop="label" label="起点 \ 终点" width="100" fixed align="center">
@@ -165,6 +206,7 @@ const activeSub = ref('machines')
 const machines = ref([])
 const agvs = ref([])
 const matrix = ref([])
+const changeoverRules = ref([])
 const savingSettings = ref(false)
 const machineOpen = ref(false)
 const editingMachine = ref(null)
@@ -190,6 +232,7 @@ async function fetchWorkshop() {
   machines.value = ws.machines
   agvs.value = ws.agvs
   matrix.value = ws.transit_matrix || []
+  changeoverRules.value = ws.changeover_rules || []
   Object.assign(sForm, {
     plant_name: ws.settings.plant_name,
     shift_start_hour: ws.settings.shift_start_hour ?? 8,

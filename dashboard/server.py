@@ -324,6 +324,7 @@ def mes_workshop() -> Dict[str, Any]:
         "machines": mes_db.list_machines(),
         "agvs": mes_db.list_agvs(),
         "transit_matrix": mes_db.get_transit_matrix(),
+        "changeover_rules": solver_adapter.get_changeover_matrix_rules(),
         "presets": mes_db.PRESET_CATALOG,
     }
 

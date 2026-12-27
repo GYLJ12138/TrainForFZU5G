@@ -42,7 +42,6 @@
           <el-icon :size="13"><WarningFilled /></el-icon>
           异常提醒 ({{ store.alerts.reasons?.length || 1 }})
         </button>
-        <span class="sap-meta-text">{{ store.overview?.settings?.active_preset || '' }}</span>
         <el-button
           v-if="store.role !== 'operator'"
           size="small"
@@ -88,6 +87,28 @@
         <el-button size="small" text :icon="Refresh" title="刷新" @click="handleRefresh" />
       </div>
     </header>
+
+    <!-- 副导航面包屑条（类似 FrePPLe / SAP Fiori 双层顶栏，层次清晰） -->
+    <div class="sap-subbar">
+      <div class="sap-breadcrumb">
+        <button type="button" class="sap-bc-link" @click="navigateTo(store.role === 'operator' ? 'pod' : 'cockpit')">
+          首页
+        </button>
+        <span class="sap-bc-sep">▸</span>
+        <span class="sap-bc-cur">{{ currentWorkspaceLabel }}</span>
+      </div>
+      <div class="sap-subbar-right">
+        <span v-if="store.overview?.settings?.active_preset" class="sap-subbar-pill">
+          场景：{{ store.overview.settings.active_preset }}
+        </span>
+        <span v-if="store.overview?.published_run" class="sap-subbar-pill">
+          已发布批次：{{ store.overview.published_run.run_id }}
+        </span>
+        <span class="sap-subbar-pill">
+          {{ store.overview?.settings?.plant_name || '纺织智能制造车间' }}
+        </span>
+      </div>
+    </div>
 
     <main class="sap-main">
       <KeepAlive>
@@ -138,6 +159,7 @@ import {
 } from './store'
 import OrderFormDialog from './components/OrderFormDialog.vue'
 import BigscreenOverlay from './components/BigscreenOverlay.vue'
+import CockpitView from './views/CockpitView.vue'
 import SequencerView from './views/SequencerView.vue'
 import OrdersView from './views/OrdersView.vue'
 import ShopfloorPodView from './views/ShopfloorPodView.vue'
@@ -146,6 +168,7 @@ import ReportsView from './views/ReportsView.vue'
 import EngineLabView from './views/EngineLabView.vue'
 
 const VIEW_MAP = {
+  cockpit: CockpitView,
   sequencer: SequencerView,
   orders: OrdersView,
   pod: ShopfloorPodView,
@@ -159,7 +182,11 @@ const showEngineEntry = computed(() => canAccessEngine())
 const currentRoleLabel = computed(
   () => ROLES.find((r) => r.key === store.role)?.label || '排产员'
 )
-const currentViewComponent = computed(() => VIEW_MAP[store.activeView] || SequencerView)
+const currentWorkspaceLabel = computed(() => {
+  if (store.activeView === 'engine') return '算法引擎'
+  return navWorkspaces.value.find((w) => w.key === store.activeView)?.label || '车间总览'
+})
+const currentViewComponent = computed(() => VIEW_MAP[store.activeView] || CockpitView)
 
 const lanLoading = ref(false)
 const lanUrl = ref('')

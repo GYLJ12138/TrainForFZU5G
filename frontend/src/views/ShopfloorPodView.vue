@@ -206,23 +206,23 @@
 
       <div style="padding: 12px 14px;">
         <el-table v-loading="loading" :data="tasks" border size="small">
-          <el-table-column prop="task_id" label="单号" width="64" align="center" />
-          <el-table-column prop="resource_name" label="机台 / 车辆" min-width="140" />
-          <el-table-column label="工单 / 工序与搬运路径" min-width="205">
+          <el-table-column prop="task_id" label="单号" width="58" align="center" />
+          <el-table-column prop="resource_name" label="机台 / 车辆" width="118" show-overflow-tooltip />
+          <el-table-column label="工单 / 工序与搬运路径" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">
               <strong>{{ row.order_code }}</strong>
-              <span class="sap-meta-text" style="margin-left: 8px;">
+              <span class="sap-meta-text" style="margin-left: 6px;">
                 <template v-if="row.task_type === 'AGV'">
-                  {{ row.from_loc === 0 ? '上料站 LU' : 'M' + row.from_loc }} -> {{ row.to_loc === 0 ? '上料站 LU' : 'M' + row.to_loc }}
+                  {{ row.from_loc === 0 ? 'LU' : 'M' + row.from_loc }} -> {{ row.to_loc === 0 ? 'LU' : 'M' + row.to_loc }}
                 </template>
                 <template v-else>OP{{ row.op_index }} {{ row.stage_name }}</template>
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="计划时段" width="115" align="center">
+          <el-table-column label="计划时段" width="106" align="center">
             <template #default="{ row }">{{ minToClock(row.planned_start) }} ~ {{ minToClock(row.planned_end) }}</template>
           </el-table-column>
-          <el-table-column v-if="taskType === 'MACHINE'" label="实报 / 偏差" width="150" align="center">
+          <el-table-column v-if="taskType === 'MACHINE'" label="实报 / 偏差" width="136" align="center">
             <template #default="{ row }">
               <template v-if="row.actual_start !== null && row.actual_start !== undefined">
                 <span>
@@ -235,13 +235,13 @@
               <span v-else class="sap-meta-text">-</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="taskType === 'MACHINE'" label="实产 / 良率" width="130" align="right">
+          <el-table-column v-if="taskType === 'MACHINE'" label="实产 / 良率" width="102" align="right">
             <template #default="{ row }">
               <template v-if="row.status === 'DONE' && Number(row.actual_meters || 0) > 0">
                 <span>{{ Number(row.good_meters || 0).toFixed(0) }}/{{ Number(row.actual_meters || 0).toFixed(0) }}m</span>
                 <span
                   v-if="Number(row.defect_meters || 0) > 0"
-                  style="color:#aa0808;margin-left:5px;font-size:12px;"
+                  style="color:#aa0808;margin-left:4px;font-size:12px;"
                   :title="row.defect_reason || '疵品'"
                 >
                   疵{{ Number(row.defect_meters).toFixed(0) }}
@@ -250,22 +250,22 @@
               <span v-else class="sap-meta-text">-</span>
             </template>
           </el-table-column>
-          <el-table-column v-if="taskType === 'MACHINE'" label="班次 / 操作工" width="128" show-overflow-tooltip>
+          <el-table-column v-if="taskType === 'MACHINE'" label="班次 / 操作工" width="108" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.shift_name || row.operator_name">
-                {{ [row.shift_name, row.operator_name].filter(Boolean).join(' · ') }}
+                {{ [row.shift_name, row.operator_name].filter(Boolean).join('·') }}
               </span>
               <span v-else class="sap-meta-text">-</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="84" align="center">
+          <el-table-column label="状态" width="76" align="center">
             <template #default="{ row }">
               <el-tag :type="statusTagMeta(row.status).type" size="small" effect="plain">
                 {{ statusTagMeta(row.status).text }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="异常 / 备注" min-width="120" show-overflow-tooltip>
+          <el-table-column label="异常 / 备注" min-width="96" show-overflow-tooltip>
             <template #default="{ row }">
               <el-tag v-if="row.abnormal_code" type="warning" size="small" effect="plain" style="margin-right: 4px;">
                 {{ row.abnormal_code }}
@@ -273,7 +273,7 @@
               <span>{{ row.operator_note || '' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="235" align="center" fixed="right">
+          <el-table-column label="操作" width="205" align="center" fixed="right">
             <template #default="{ row }">
               <el-button v-if="row.status === 'PENDING' || row.status === 'DELAYED'" type="primary" link size="small" @click="doAction(row, 'start')">开工</el-button>
               <el-button v-if="row.status === 'RUNNING'" type="success" link size="small" @click="openCompleteDialog(row)">完工</el-button>

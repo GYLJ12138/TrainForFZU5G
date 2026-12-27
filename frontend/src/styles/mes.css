@@ -1357,3 +1357,99 @@ body,
   outline: none;
   border-color: var(--sap-primary);
 }
+
+/* 双层顶栏面包屑与驾驶舱分层排版（吸收 FrePPLe 舒展层级 + SAP Horizon 浅色工业调性） */
+.sap-subbar {
+  height: 32px;
+  background: #edf1f5;
+  border-bottom: 1px solid var(--sap-border);
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--sap-text-muted);
+}
+.sap-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sap-bc-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--sap-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sap-bc-link:hover {
+  text-decoration: underline;
+}
+.sap-bc-sep {
+  color: #9eb0c4;
+}
+.sap-bc-cur {
+  color: var(--sap-text);
+  font-weight: 600;
+}
+.sap-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sap-subbar-pill {
+  background: #ffffff;
+  border: 1px solid var(--sap-border);
+  border-radius: 2px;
+  padding: 1px 8px;
+  color: var(--sap-text);
+  font-size: 12px;
+}
+
+.cockpit-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sap-text);
+  margin: 0 0 8px 2px;
+}
+.cockpit-kpi-click {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.cockpit-kpi-click:hover {
+  background: #f8fafc;
+}
+.cockpit-machine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.cockpit-m-card {
+  border: 1px solid var(--sap-border);
+  border-radius: 2px;
+  padding: 8px 10px;
+  background: #ffffff;
+  cursor: pointer;
+}
+.cockpit-m-card:hover {
+  border-color: var(--sap-primary);
+}
+.cockpit-m-card.is-fault {
+  background: var(--sap-danger-soft);
+  border-color: #e6b8b8;
+}
+.cockpit-m-card.is-bn {
+  background: #fefbf2;
+  border-color: #e6d3a7;
+}
+.cockpit-m-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.sap-section-header {
+  background: #eef2f6;
+}

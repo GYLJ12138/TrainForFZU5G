@@ -514,8 +514,62 @@ def _apply_color_gradient_changeover(sol: Dict[str, Any], ctx: BuildContext) -> 
     sol["total_idle_time"] = round(total_idle_t, 2)
 
 
+def get_changeover_matrix_rules() -> List[Dict[str, Any]]:
+    """返回染整 3×3 色系梯度换型规则矩阵（与排产求解器单一数据源）。"""
+    colors = ("LIGHT", "MEDIUM", "DARK")
+    rows: List[Dict[str, Any]] = []
+    for fc in colors:
+        cells = []
+        for tc in colors:
+            ratio, label = gradient_changeover_duration(1.0, fc, tc)
+            cells.append(
+                {
+                    "from_color": fc,
+                    "to_color": tc,
+                    "from_label": COLOR_LABEL[fc],
+                    "to_label": COLOR_LABEL[tc],
+                    "multiplier": round(ratio, 2),
+                    "rule_label": label,
+                }
+            )
+        rows.append({"from_color": fc, "from_label": COLOR_LABEL[fc], "cells": cells})
+    return rows
+
+
+def _accum_hourly_interval(
+    hourly: Dict[int, Dict[str, float]],
+    start_min: float,
+    end_min: float,
+    power_kw: float,
+    shift_start_hour: int,
+    energy_to_kwh: float,
+    bucket_key: str,
+) -> None:
+    if end_min <= start_min + 1e-9 or power_kw <= 0.0:
+        return
+    abs_s = float(shift_start_hour) * 60.0 + float(start_min)
+    abs_e = float(shift_start_hour) * 60.0 + float(end_min)
+    cur = abs_s
+    while cur < abs_e - 1e-9:
+        h_idx = int(math.floor(cur / 60.0))
+        nxt = min(abs_e, float((h_idx + 1) * 60))
+        overlap_min = max(0.0, nxt - cur)
+        kwh = overlap_min * power_kw * energy_to_kwh
+        slot = hourly.setdefault(h_idx, {"proc_kwh": 0.0, "idle_kwh": 0.0, "agv_kwh": 0.0})
+        slot[bucket_key] += kwh
+        cur = nxt
+
+
+def _tariff_for_abs_hour(abs_hour: int, tou_schedule: List[Dict[str, Any]]) -> Tuple[str, float]:
+    h = abs_hour % 24
+    for seg in tou_schedule or mes_db.DEFAULT_TOU_SCHEDULE:
+        if int(seg["start_hour"]) <= h < int(seg["end_hour"]):
+            return str(seg.get("tier", "FLAT")).upper(), float(seg.get("price", 0.72))
+    return "FLAT", 0.72
+
+
 def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
-    """精确按峰谷分时电价积分计算整批排产及单机真实电费。"""
+    """精确按峰谷分时电价积分计算整批排产、单机电费及逐小时负荷曲线。"""
     shift_start_hour = int(ctx.settings.get("shift_start_hour", 8))
     tou_enabled = bool(ctx.settings.get("tou_enabled", True))
     tou_schedule = ctx.settings.get("tou_schedule") or mes_db.DEFAULT_TOU_SCHEDULE
@@ -527,6 +581,7 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
 
     totals = {t: {"kwh": 0.0, "rmb": 0.0} for t in TIER_ORDER}
     per_m_rmb: Dict[int, float] = {}
+    hourly: Dict[int, Dict[str, float]] = {}
 
     def _accum(buckets: Dict[str, Dict[str, float]], mid: Optional[int] = None) -> None:
         sub_rmb = 0.0
@@ -542,12 +597,14 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
         pwr = float(ev["processing_energy"]) / dur
         b = integrate_tou_interval(ev["start_time"], ev["end_time"], pwr, shift_start_hour, tou_schedule, energy_to_kwh)
         _accum(b, int(ev["machine_id"]))
+        _accum_hourly_interval(hourly, ev["start_time"], ev["end_time"], pwr, shift_start_hour, energy_to_kwh, "proc_kwh")
 
     for co in sol.get("changeover_events", []):
         mid = int(co["machine_id"])
         idle_p = float(ctx.all_machines_by_id.get(mid, {}).get("idle_power", 0.0))
         b = integrate_tou_interval(co["start_time"], co["end_time"], idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
         _accum(b, mid)
+        _accum_hourly_interval(hourly, co["start_time"], co["end_time"], idle_p, shift_start_hour, energy_to_kwh, "idle_kwh")
 
     for ms in sol.get("machine_stats", []):
         mid = int(ms["machine_id"])
@@ -555,6 +612,7 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
         for ib in ms.get("idle_blocks", []):
             b = integrate_tou_interval(ib["start"], ib["end"], idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
             _accum(b, mid)
+            _accum_hourly_interval(hourly, ib["start"], ib["end"], idle_p, shift_start_hour, energy_to_kwh, "idle_kwh")
 
     agv_busy_by_id: Dict[int, List[Tuple[float, float]]] = {}
     for leg in sol.get("agv_events", []):
@@ -564,6 +622,7 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
         s_t, e_t = float(leg["start_time"]), float(leg["end_time"])
         b = integrate_tou_interval(s_t, e_t, pwr, shift_start_hour, tou_schedule, energy_to_kwh)
         _accum(b, None)
+        _accum_hourly_interval(hourly, s_t, e_t, pwr, shift_start_hour, energy_to_kwh, "agv_kwh")
         agv_busy_by_id.setdefault(aid, []).append((s_t, e_t))
 
     # 补齐 AGV 在 [agv_start, end_time] 内的待机等待能耗，与论文公式 te 完全对齐
@@ -580,10 +639,12 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
             if s_t > cur + 1e-6:
                 b = integrate_tou_interval(cur, s_t, idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
                 _accum(b, None)
+                _accum_hourly_interval(hourly, cur, s_t, idle_p, shift_start_hour, energy_to_kwh, "agv_kwh")
             cur = max(cur, e_t)
         if a_end > cur + 1e-6:
             b = integrate_tou_interval(cur, a_end, idle_p, shift_start_hour, tou_schedule, energy_to_kwh)
             _accum(b, None)
+            _accum_hourly_interval(hourly, cur, a_end, idle_p, shift_start_hour, energy_to_kwh, "agv_kwh")
 
     tou_cost_rmb = round(sum(totals[t]["rmb"] for t in TIER_ORDER), 2)
     sol["flat_cost_rmb"] = flat_cost_rmb
@@ -599,6 +660,37 @@ def _compute_tou_metrics(sol: Dict[str, Any], ctx: BuildContext) -> None:
         }
         for t in TIER_ORDER
     }
+
+    # 生成逐小时负荷-电价曲线（供驾驶舱与排产页削峰填谷分析）
+    cmax_hours = max(8, int(math.ceil(float(sol.get("cmax", 0.0)) / 60.0)))
+    max_h = max(shift_start_hour + cmax_hours - 1, max(hourly.keys(), default=shift_start_hour + 7))
+    profile: List[Dict[str, Any]] = []
+    for abs_h in range(shift_start_hour, max_h + 1):
+        slot = hourly.get(abs_h, {"proc_kwh": 0.0, "idle_kwh": 0.0, "agv_kwh": 0.0})
+        tier, price = _tariff_for_abs_hour(abs_h, tou_schedule)
+        eff_price = price if tou_enabled else flat_price
+        day_off = abs_h // 24
+        hh = abs_h % 24
+        label = f"{hh:02d}:00" if day_off == 0 else f"+{day_off}d {hh:02d}:00"
+        p_kwh = round(slot["proc_kwh"], 2)
+        i_kwh = round(slot["idle_kwh"], 2)
+        a_kwh = round(slot["agv_kwh"], 2)
+        tot_kwh = round(p_kwh + i_kwh + a_kwh, 2)
+        profile.append(
+            {
+                "abs_hour": abs_h,
+                "hour_label": label,
+                "tier": tier,
+                "tier_label": TIER_LABEL.get(tier, "平段"),
+                "price": round(eff_price, 2),
+                "proc_kwh": p_kwh,
+                "idle_kwh": i_kwh,
+                "agv_kwh": a_kwh,
+                "total_kwh": tot_kwh,
+                "cost_rmb": round(tot_kwh * eff_price, 2),
+            }
+        )
+    sol["hourly_profile"] = profile
 
     for ms in sol.get("machine_stats", []):
         mid = int(ms["machine_id"])

@@ -223,7 +223,29 @@
         </div>
         <el-row :gutter="14">
           <el-col :xs="24" :lg="11">
-            <div ref="utilChartRef" style="height: 175px; width: 100%;"></div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <span class="sap-meta-text">{{ loadChartMode === 'util' ? '各机台负荷率 (%)' : '逐小时车间耗电 × 分时电价' }}</span>
+              <div class="sap-segmented">
+                <button
+                  type="button"
+                  class="sap-seg-btn"
+                  :class="{ active: loadChartMode === 'util' }"
+                  @click="switchLoadChart('util')"
+                >
+                  机台负荷
+                </button>
+                <button
+                  type="button"
+                  class="sap-seg-btn"
+                  :class="{ active: loadChartMode === 'hourly' }"
+                  @click="switchLoadChart('hourly')"
+                >
+                  削峰填谷曲线
+                </button>
+              </div>
+            </div>
+            <div v-show="loadChartMode === 'util'" ref="utilChartRef" style="height: 175px; width: 100%;"></div>
+            <HourlyEnergyChart v-if="loadChartMode === 'hourly'" :solution="activeSol" height="175px" />
           </el-col>
           <el-col :xs="24" :lg="13">
             <el-table
@@ -304,6 +326,7 @@ import {
   store,
 } from '../store'
 import GanttPanel from '../components/GanttPanel.vue'
+import HourlyEnergyChart from '../components/HourlyEnergyChart.vue'
 
 const respectLocked = ref(true)
 const solving = ref(false)
@@ -321,6 +344,7 @@ const selectedRunId = ref('')
 const activeRun = ref(null)
 const selectedSolIdx = ref(0)
 const dockTab = ref('plans')
+const loadChartMode = ref('util')
 
 const utilChartRef = ref(null)
 let utilChart = null
@@ -522,6 +546,15 @@ function renderUtilChart() {
       },
     ],
   })
+}
+
+async function switchLoadChart(mode) {
+  loadChartMode.value = mode
+  if (mode === 'util') {
+    await nextTick()
+    renderUtilChart()
+    utilChart?.resize()
+  }
 }
 
 async function switchDockTab(tab) {
