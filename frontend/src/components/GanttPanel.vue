@@ -47,6 +47,16 @@
         </el-button>
 
         <el-button
+          size="small"
+          :type="simOpen ? 'primary' : 'default'"
+          :plain="simOpen"
+          :icon="VideoPlay"
+          @click="toggleSimPanel"
+        >
+          {{ simOpen ? '关闭推演' : '排程推演' }}
+        </el-button>
+
+        <el-button
           v-if="hasHighlight"
           size="small"
           link
@@ -72,6 +82,51 @@
     <div v-if="editMode && viewMode === 'machine'" class="gb-edit-banner">
       <el-icon :size="14"><Rank /></el-icon>
       <span>人工微调已开启：拖动未锁定工序条可调整机台与开工时刻（5 分钟吸附）；也可点击工序条在右侧抽屉精确改派。</span>
+    </div>
+
+    <!-- 基于真实排程结果的实时仿真推演播放条（零造假，逐分钟按 op_events / agv_events 计算） -->
+    <div v-if="simOpen && solution" class="gb-sim-bar">
+      <div class="gb-sim-controls">
+        <el-button
+          size="small"
+          type="primary"
+          :icon="simPlaying ? VideoPause : VideoPlay"
+          @click="toggleSimPlay"
+        >
+          {{ simPlaying ? '暂停' : '播放' }}
+        </el-button>
+        <el-button size="small" :icon="RefreshLeft" @click="resetSim">重置</el-button>
+        <div class="sap-segmented">
+          <button
+            v-for="sp in [2, 10, 30]"
+            :key="sp"
+            type="button"
+            class="sap-seg-btn"
+            :class="{ active: simSpeed === sp }"
+            @click="simSpeed = sp"
+          >
+            {{ sp }}×
+          </button>
+        </div>
+        <span class="gb-sim-clock">{{ minToClock(simTime, true) }}</span>
+      </div>
+
+      <input
+        v-model.number="simTime"
+        type="range"
+        :min="0"
+        :max="simMaxTime"
+        step="1"
+        class="gb-sim-slider"
+      />
+
+      <div class="gb-sim-metrics">
+        <span>在产机台 <strong>{{ simSnapshot.activeMachines }}</strong></span>
+        <span>换型中 <strong>{{ simSnapshot.activeChangeovers }}</strong></span>
+        <span>在途 AGV <strong>{{ simSnapshot.activeAgvs }}</strong></span>
+        <span>已完工序 <strong>{{ simSnapshot.doneOps }}/{{ simSnapshot.totalOps }}</strong></span>
+        <span>累计耗电 <strong>{{ simSnapshot.cumKwh }} 度</strong></span>
+      </div>
     </div>
 
     <div
@@ -123,6 +178,11 @@
               class="gb-gridline"
               :class="{ 'is-major': tick.major }"
               :style="{ left: `${tick.left}px` }"
+            ></div>
+            <div
+              v-if="simOpen"
+              class="gb-sim-cursor"
+              :style="{ left: `${simTime * pxPerMin}px` }"
             ></div>
           </div>
 
@@ -192,6 +252,8 @@
                     'is-dimmed': highlightOrderCode && bar.orderCode !== highlightOrderCode,
                     'is-draggable': editMode && viewMode === 'machine' && bar.kind === 'op' && !bar.isFrozen,
                     'is-dragging': dragState && dragState.bar.id === bar.id,
+                    'is-sim-active': simOpen && isBarSimActive(bar),
+                    'is-sim-done': simOpen && isBarSimDone(bar),
                   },
                 ]"
                 :style="bar.style"
@@ -318,7 +380,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Lock, Rank, Warning, WarningFilled } from '@element-plus/icons-vue'
+import { Lock, Rank, RefreshLeft, VideoPause, VideoPlay, Warning, WarningFilled } from '@element-plus/icons-vue'
 import { ORDER_PALETTE, energyToKwh, minToClock, store, touTierForHour } from '../store'
 import MesIcon from './MesIcon.vue'
 
@@ -354,6 +416,119 @@ const hoverBar = ref(null)
 const pointerX = ref(0)
 const pointerY = ref(0)
 const dragState = ref(null)
+
+// 真实排程仿真推演状态
+const simOpen = ref(false)
+const simPlaying = ref(false)
+const simTime = ref(0)
+const simSpeed = ref(10)
+let simRafId = null
+let simLastTs = 0
+
+const simMaxTime = computed(() => Math.max(1, Math.ceil(Number(props.solution?.cmax || 60))))
+
+function stopSimLoop() {
+  simPlaying.value = false
+  if (simRafId !== null) {
+    cancelAnimationFrame(simRafId)
+    simRafId = null
+  }
+}
+
+function tickSim(ts) {
+  if (!simPlaying.value) return
+  if (!simLastTs) simLastTs = ts
+  const dtSec = Math.min(0.1, (ts - simLastTs) / 1000)
+  simLastTs = ts
+  // 基准速率：1× = 每秒推进 2 分钟班次时间
+  const next = simTime.value + dtSec * 2 * simSpeed.value
+  if (next >= simMaxTime.value) {
+    simTime.value = simMaxTime.value
+    stopSimLoop()
+    return
+  }
+  simTime.value = next
+  simRafId = requestAnimationFrame(tickSim)
+}
+
+function toggleSimPanel() {
+  simOpen.value = !simOpen.value
+  if (!simOpen.value) {
+    stopSimLoop()
+  } else if (simTime.value >= simMaxTime.value) {
+    simTime.value = 0
+  }
+}
+
+function toggleSimPlay() {
+  if (simPlaying.value) {
+    stopSimLoop()
+  } else {
+    if (simTime.value >= simMaxTime.value) simTime.value = 0
+    simPlaying.value = true
+    simLastTs = 0
+    simRafId = requestAnimationFrame(tickSim)
+  }
+}
+
+function resetSim() {
+  stopSimLoop()
+  simTime.value = 0
+}
+
+function isBarSimActive(bar) {
+  const s = Number(bar.startTime ?? -1)
+  const e = Number(bar.endTime ?? -1)
+  return s >= 0 && simTime.value >= s && simTime.value < e
+}
+
+function isBarSimDone(bar) {
+  const e = Number(bar.endTime ?? -1)
+  return e >= 0 && simTime.value >= e
+}
+
+const simSnapshot = computed(() => {
+  const sol = props.solution
+  if (!sol) {
+    return { activeMachines: 0, activeChangeovers: 0, activeAgvs: 0, doneOps: 0, totalOps: 0, cumKwh: 0 }
+  }
+  const t = Number(simTime.value || 0)
+  const factor = Number(store.overview?.settings?.energy_to_kwh ?? 0.02)
+  const ops = sol.op_events || []
+  const cos = sol.changeover_events || []
+  const agvs = sol.agv_events || []
+
+  let activeMachines = 0
+  let doneOps = 0
+  let cumRawEnergy = 0
+  for (const ev of ops) {
+    const s = Number(ev.start_time || 0)
+    const e = Number(ev.end_time || 0)
+    const dur = Math.max(1e-6, e - s)
+    if (t >= s && t < e) activeMachines += 1
+    if (t >= e) doneOps += 1
+    if (t > s) {
+      const frac = Math.min(1, (t - s) / dur)
+      cumRawEnergy += Number(ev.processing_energy || 0) * frac
+    }
+  }
+  let activeChangeovers = 0
+  for (const co of cos) {
+    if (t >= Number(co.start_time || 0) && t < Number(co.end_time || 0)) activeChangeovers += 1
+  }
+  let activeAgvs = 0
+  for (const leg of agvs) {
+    if (t >= Number(leg.start_time || 0) && t < Number(leg.end_time || 0)) activeAgvs += 1
+  }
+  return {
+    activeMachines,
+    activeChangeovers,
+    activeAgvs,
+    doneOps,
+    totalOps: ops.length,
+    cumKwh: Number((cumRawEnergy * factor).toFixed(1)),
+  }
+})
 
 const reassignForm = reactive({
   target_machine_id: null,
@@ -599,6 +774,8 @@ const rows = computed(() => {
               : transLabel,
           orderCode: `${co.from_style} -> ${co.to_style}`,
           resourceName: m.name,
+          startTime: start,
+          endTime: end,
           tDur: Math.round(dur),
           clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
           isCritical: false,
@@ -684,6 +861,8 @@ const rows = computed(() => {
           kindLabel: isLoad ? 'AGV 重载' : 'AGV 空驶',
           orderCode: `J${leg.job_id} OP${leg.op_index}`,
           resourceName: `${a.name} (${fromTxt} -> ${toTxt})`,
+          startTime: start,
+          endTime: end,
           tDur: Math.round(dur),
           clockRange: `${minToClock(start)} ~ ${minToClock(end)}`,
           isCritical: false,
@@ -935,6 +1114,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  stopSimLoop()
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
 })

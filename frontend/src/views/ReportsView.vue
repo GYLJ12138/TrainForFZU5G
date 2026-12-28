@@ -1,6 +1,61 @@
 <template>
   <div class="sap-section-pad">
-    <el-tabs v-model="activeSub">
+    <el-tabs v-model="activeSub" @tab-change="onTabChange">
+      <el-tab-pane label="多维分析图表" name="charts">
+        <template v-if="activeSol">
+          <el-row :gutter="12" style="margin-bottom: 12px;">
+            <el-col :xs="24" :lg="12">
+              <div class="sap-section">
+                <div class="sap-section-header">
+                  <h2 class="sap-title">车间能耗结构分布（加工 / 空转换型 / AGV 搬运）</h2>
+                  <span class="sap-meta-text">总计 {{ activeSol.estimated_kwh }} 度</span>
+                </div>
+                <div class="sap-section-pad" style="border: none;">
+                  <div ref="energyPieRef" style="width: 100%; height: 225px;"></div>
+                </div>
+              </div>
+            </el-col>
+            <el-col :xs="24" :lg="12">
+              <div class="sap-section">
+                <div class="sap-section-header">
+                  <h2 class="sap-title">峰谷平分时用电量与电费对比</h2>
+                  <span class="sap-meta-text">当班预估 ¥{{ activeSol.estimated_cost_rmb }}</span>
+                </div>
+                <div class="sap-section-pad" style="border: none;">
+                  <div ref="touBarRef" style="width: 100%; height: 225px;"></div>
+                </div>
+              </div>
+            </el-col>
+          </el-row>
+
+          <el-row :gutter="12">
+            <el-col :xs="24" :lg="12">
+              <div class="sap-section">
+                <div class="sap-section-header">
+                  <h2 class="sap-title">机台工时构成分析（有效加工 / 异款换型 / 空转等待）</h2>
+                </div>
+                <div class="sap-section-pad" style="border: none;">
+                  <div ref="machineStackRef" style="width: 100%; height: 235px;"></div>
+                </div>
+              </div>
+            </el-col>
+            <el-col :xs="24" :lg="12">
+              <div class="sap-section">
+                <div class="sap-section-header">
+                  <h2 class="sap-title">AGV 车队搬运效率（重载时长 vs 空驶时长）</h2>
+                </div>
+                <div class="sap-section-pad" style="border: none;">
+                  <div ref="agvBarRef" style="width: 100%; height: 235px;"></div>
+                </div>
+              </div>
+            </el-col>
+          </el-row>
+        </template>
+        <div v-else class="sap-meta-text" style="padding: 48px 0; text-align: center;">
+          请先在「排产计划」一键排产并点击「下发车间派工」，此处将自动生成 4 张多维工业分析图表。
+        </div>
+      </el-tab-pane>
+
       <el-tab-pane label="派工与甘特图导出" name="exports">
         <div style="display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
           <a href="/api/mes/export/dispatch-csv" download style="text-decoration: none;">
@@ -119,16 +174,27 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
-import { store } from '../store'
+import { energyToKwh, store } from '../store'
 
-const activeSub = ref('exports')
+const activeSub = ref('charts')
 const exporting = ref(false)
 const exportedFiles = ref([])
 const stamp = ref(Date.now())
 
+const energyPieRef = ref(null)
+const touBarRef = ref(null)
+const machineStackRef = ref(null)
+const agvBarRef = ref(null)
+let energyPieChart = null
+let touBarChart = null
+let machineStackChart = null
+let agvBarChart = null
+
+const activeSol = computed(() => store.overview?.published_run?.active_solution || null)
 const previewList = computed(() => exportedFiles.value.map((f) => `${f.png_url}?t=${stamp.value}`))
 const yieldData = computed(() => (
   store.overview?.yield_summary || {
@@ -143,6 +209,107 @@ const yieldData = computed(() => (
   }
 ))
 
+function renderAllCharts() {
+  const sol = activeSol.value
+  if (!sol || activeSub.value !== 'charts') return
+
+  if (energyPieRef.value) {
+    if (!energyPieChart) energyPieChart = echarts.init(energyPieRef.value)
+    energyPieChart.setOption({
+      animation: false,
+      tooltip: { trigger: 'item', formatter: '{b}: {c} 度 ({d}%)' },
+      legend: { bottom: 0, textStyle: { fontSize: 12, color: '#556b82' } },
+      series: [{
+        type: 'pie',
+        radius: ['46%', '70%'],
+        center: ['50%', '45%'],
+        label: { fontSize: 12, formatter: '{b}\n{d}%' },
+        data: [
+          { name: '加工能耗', value: energyToKwh(sol.pe), itemStyle: { color: '#1b6ec2' } },
+          { name: '空转与换型', value: energyToKwh(sol.ie), itemStyle: { color: '#9eb0c4' } },
+          { name: 'AGV 搬运', value: energyToKwh(sol.te), itemStyle: { color: '#2e7d6f' } },
+        ],
+      }],
+    })
+  }
+
+  if (touBarRef.value) {
+    if (!touBarChart) touBarChart = echarts.init(touBarRef.value)
+    const tb = sol.tou_breakdown || {}
+    const tiers = [
+      { key: 'VALLEY', label: '谷段' },
+      { key: 'FLAT', label: '平段' },
+      { key: 'PEAK', label: '峰段' },
+      { key: 'SHARP', label: '尖峰' },
+    ]
+    touBarChart.setOption({
+      animation: false,
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0, left: 'center', textStyle: { fontSize: 12, color: '#556b82' } },
+      grid: { left: 46, right: 48, top: 38, bottom: 26 },
+      xAxis: { type: 'category', data: tiers.map((t) => t.label), axisLabel: { color: '#556b82' } },
+      yAxis: [
+        { type: 'value', name: '度', axisLabel: { fontSize: 11, color: '#556b82' }, splitLine: { lineStyle: { color: '#edf1f5' } } },
+        { type: 'value', name: '元', axisLabel: { fontSize: 11, color: '#8d5318', formatter: '¥{value}' }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: '用电量(度)', type: 'bar', barMaxWidth: 26, itemStyle: { color: '#1b6ec2' }, data: tiers.map((t) => tb[t.key]?.kwh ?? 0) },
+        { name: '电费(元)', type: 'bar', yAxisIndex: 1, barMaxWidth: 26, itemStyle: { color: '#b06a27' }, data: tiers.map((t) => tb[t.key]?.rmb ?? 0) },
+      ],
+    })
+  }
+
+  if (machineStackRef.value) {
+    if (!machineStackChart) machineStackChart = echarts.init(machineStackRef.value)
+    const ms = sol.machine_stats || []
+    machineStackChart.setOption({
+      animation: false,
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0, left: 'center', textStyle: { fontSize: 12, color: '#556b82' } },
+      grid: { left: 46, right: 16, top: 36, bottom: 26 },
+      xAxis: { type: 'category', data: ms.map((m) => `M${m.machine_id}`), axisLabel: { color: '#1d2d3e' } },
+      yAxis: { type: 'value', name: '分钟', axisLabel: { fontSize: 11, color: '#556b82' }, splitLine: { lineStyle: { color: '#edf1f5' } } },
+      series: [
+        { name: '有效加工', type: 'bar', stack: 't', barMaxWidth: 24, itemStyle: { color: '#1b6ec2' }, data: ms.map((m) => Math.round(m.processing_time || 0)) },
+        { name: '异款换型', type: 'bar', stack: 't', barMaxWidth: 24, itemStyle: { color: '#b06a27' }, data: ms.map((m) => Math.round(m.changeover_time || 0)) },
+        { name: '空转等待', type: 'bar', stack: 't', barMaxWidth: 24, itemStyle: { color: '#c5d2e0' }, data: ms.map((m) => Math.round(m.idle_time || 0)) },
+      ],
+    })
+  }
+
+  if (agvBarRef.value) {
+    if (!agvBarChart) agvBarChart = echarts.init(agvBarRef.value)
+    const agvs = sol.agv_stats || []
+    agvBarChart.setOption({
+      animation: false,
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { top: 0, left: 'center', textStyle: { fontSize: 12, color: '#556b82' } },
+      grid: { left: 46, right: 16, top: 36, bottom: 26 },
+      xAxis: { type: 'category', data: agvs.map((a) => a.name || `AGV${a.agv_id}`), axisLabel: { fontSize: 11, color: '#1d2d3e' } },
+      yAxis: { type: 'value', name: '分钟', axisLabel: { fontSize: 11, color: '#556b82' }, splitLine: { lineStyle: { color: '#edf1f5' } } },
+      series: [
+        { name: '重载搬运', type: 'bar', barMaxWidth: 24, itemStyle: { color: '#2e7d6f' }, data: agvs.map((a) => Math.round(a.loaded_time || 0)) },
+        { name: '空驶赶赴', type: 'bar', barMaxWidth: 24, itemStyle: { color: '#9eb0c4' }, data: agvs.map((a) => Math.round(a.empty_time || 0)) },
+      ],
+    })
+  }
+}
+
+function resizeAll() {
+  energyPieChart?.resize()
+  touBarChart?.resize()
+  machineStackChart?.resize()
+  agvBarChart?.resize()
+}
+
+async function onTabChange(name) {
+  if (name === 'charts') {
+    await nextTick()
+    renderAllCharts()
+    resizeAll()
+  }
+}
+
 async function generateGantts() {
   exporting.value = true
   try {
@@ -156,4 +323,29 @@ async function generateGantts() {
     exporting.value = false
   }
 }
+
+watch(activeSol, async () => {
+  await nextTick()
+  renderAllCharts()
+})
+
+onMounted(async () => {
+  await nextTick()
+  renderAllCharts()
+  window.addEventListener('resize', resizeAll)
+})
+
+onActivated(async () => {
+  await nextTick()
+  renderAllCharts()
+  resizeAll()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', resizeAll)
+  energyPieChart?.dispose()
+  touBarChart?.dispose()
+  machineStackChart?.dispose()
+  agvBarChart?.dispose()
+})
 </script>
