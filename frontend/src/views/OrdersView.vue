@@ -2,10 +2,12 @@
   <div class="sap-section-pad">
     <div class="sap-toolbar" style="border: none; padding: 0 0 12px 0;">
       <div class="sap-toolbar-group">
-        <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建工单</el-button>
-        <el-button size="small" @click="openRush">紧急插单</el-button>
-        <el-button size="small" :icon="Upload" @click="csvOpen = true">导入 CSV</el-button>
-        <div class="sap-vrule"></div>
+        <template v-if="editableOrders">
+          <el-button type="primary" size="small" :icon="Plus" @click="openCreate">新建工单</el-button>
+          <el-button size="small" @click="openRush">紧急插单</el-button>
+          <el-button size="small" :icon="Upload" @click="csvOpen = true">导入 CSV</el-button>
+          <div class="sap-vrule"></div>
+        </template>
         <el-input v-model="keyword" size="small" placeholder="搜索工单号 / 面料" clearable style="width: 175px;" />
         <el-select v-model="statusFilter" size="small" placeholder="状态" clearable style="width: 105px;">
           <el-option label="待排产" value="DRAFT" />
@@ -20,7 +22,7 @@
         </el-select>
       </div>
 
-      <div class="sap-toolbar-group">
+      <div v-if="editableOrders" class="sap-toolbar-group">
         <el-select v-model="presetName" size="small" style="width: 225px;">
           <el-option label="TX01 小批量快反（6单 / 6机）" value="TX01_小批量快反" />
           <el-option label="TX02 多款式混产（8单 / 7机）" value="TX02_多款式混产" />
@@ -85,9 +87,10 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="290" align="center" fixed="right">
+      <el-table-column label="操作" :width="editableOrders ? 290 : 135" align="center" fixed="right">
         <template #default="{ row }">
           <el-button
+            v-if="editableOrders"
             :type="row.material_status === 'SHORTAGE' ? 'success' : 'warning'"
             link
             size="small"
@@ -102,8 +105,8 @@
             </span>
           </el-button>
           <el-button type="primary" link size="small" @click="openOpsDrawer(row)">工艺</el-button>
-          <el-button type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
-          <el-button type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
+          <el-button v-if="editableOrders" type="primary" link size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button v-if="editableOrders" type="danger" link size="small" @click="handleDelete(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -157,7 +160,7 @@ import {
   Warning,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
-import { bumpDataVersion, colorGroupMeta, materialTagMeta, minToClock, refreshOverview, statusTagMeta, store } from '../store'
+import { bumpDataVersion, canManageOrders, colorGroupMeta, materialTagMeta, minToClock, refreshOverview, statusTagMeta, store } from '../store'
 import OrderFormDialog from '../components/OrderFormDialog.vue'
 import TravelerCardDialog from '../components/TravelerCardDialog.vue'
 import MesIcon from '../components/MesIcon.vue'
@@ -183,6 +186,7 @@ const drawerOrder = ref(null)
 
 const travelerOpen = ref(false)
 const travelerOrderId = ref(null)
+const editableOrders = computed(() => canManageOrders())
 
 const filteredOrders = computed(() => {
   const kw = keyword.value.trim().toLowerCase()

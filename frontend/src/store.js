@@ -18,9 +18,9 @@ export const ORDER_PALETTE = [
 ]
 
 export const ROLES = [
-  { key: 'planner', label: '排产员' },
-  { key: 'operator', label: '车间机台长' },
-  { key: 'admin', label: '系统管理员' },
+  { key: 'planner', label: '排产员', short: '排', code: 'P01', bg: '#0070f2' },
+  { key: 'operator', label: '车间机台长', short: '工', code: 'W01', bg: '#256f3a' },
+  { key: 'admin', label: '系统管理员', short: '管', code: 'A00', bg: '#1d2d3e' },
 ]
 
 function detectInitialRole() {
@@ -74,7 +74,15 @@ export function visibleWorkspaces() {
 }
 
 export function canAccessEngine() {
+  return store.role === 'admin'
+}
+
+export function canManageOrders() {
   return store.role !== 'operator'
+}
+
+export function canEditMasterData() {
+  return store.role === 'admin'
 }
 
 export function setRole(role) {
@@ -88,6 +96,9 @@ export function setRole(role) {
     }
   } else {
     setTouchMode(false)
+    if (store.activeView === 'engine' && !canAccessEngine()) {
+      store.activeView = 'cockpit'
+    }
   }
 }
 

@@ -64,7 +64,7 @@
           <a href="/api/mes/export/orders-csv" download style="text-decoration: none;">
             <el-button size="small">下载订单电费 CSV</el-button>
           </a>
-          <a href="/api/mes/backup/db" download style="text-decoration: none;">
+          <a v-if="isAdmin" href="/api/mes/backup/db" download style="text-decoration: none;">
             <el-button size="small">备份数据库 (.db)</el-button>
           </a>
           <el-button type="primary" size="small" :loading="exporting" @click="generateGantts">
@@ -178,9 +178,10 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
-import { energyToKwh, store } from '../store'
+import { canEditMasterData, energyToKwh, store } from '../store'
 
 const activeSub = ref('charts')
+const isAdmin = computed(() => canEditMasterData())
 const exporting = ref(false)
 const exportedFiles = ref([])
 const stamp = ref(Date.now())

@@ -1581,3 +1581,44 @@ body,
 .gb-bar.is-sim-done {
   opacity: 0.58;
 }
+
+/* 角色徽章头像与只读权限提示条 */
+.sap-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sap-role-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  margin-right: 4px;
+}
+.sap-role-avatar.sm {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  margin-right: 6px;
+}
+.sap-role-code {
+  font-size: 11px;
+  color: var(--sap-text-muted);
+  margin-left: 3px;
+  font-family: Consolas, monospace;
+}
+.sap-readonly-bar {
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  background: #f4f7fb;
+  border: 1px solid #d0deed;
+  border-radius: 2px;
+  font-size: 12px;
+  color: #354a5f;
+}

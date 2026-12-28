@@ -1,8 +1,11 @@
 <template>
   <div class="sap-section-pad">
+    <div v-if="!isAdmin" class="sap-readonly-bar">
+      当前角色为「排产员」（主数据只读）：可查阅机台参数、电价表与换型规则；如需新增/修改设备或备份数据库，请切换至「系统管理员」。
+    </div>
     <el-tabs v-model="activeSub">
       <el-tab-pane label="机台台账" name="machines">
-        <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
+        <div v-if="isAdmin" style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
           <el-button type="primary" size="small" @click="openMachineDialog(null)">新增机台</el-button>
         </div>
         <el-table :data="machines" border size="small">
@@ -19,7 +22,7 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="120" align="center">
+          <el-table-column v-if="isAdmin" label="操作" width="120" align="center">
             <template #default="{ row }">
               <el-button type="primary" link size="small" @click="openMachineDialog(row)">编辑</el-button>
               <el-button type="danger" link size="small" @click="handleDeleteMachine(row)">删除</el-button>
@@ -33,7 +36,7 @@
           <el-col :xs="24" :lg="13">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
               <h2 class="sap-title">AGV 车队</h2>
-              <el-button size="small" @click="agvOpen = true">新增 AGV</el-button>
+              <el-button v-if="isAdmin" size="small" @click="agvOpen = true">新增 AGV</el-button>
             </div>
             <el-table :data="agvs" border size="small">
               <el-table-column prop="agv_id" label="ID" width="55" align="center" />
@@ -47,7 +50,7 @@
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="80" align="center">
+              <el-table-column v-if="isAdmin" label="操作" width="80" align="center">
                 <template #default="{ row }">
                   <el-button type="primary" link size="small" @click="toggleAgv(row)">
                     {{ row.status === 'ONLINE' ? '充电' : '上线' }}
@@ -59,7 +62,7 @@
 
           <el-col :xs="24" :lg="11">
             <h2 class="sap-title" style="margin-bottom: 12px;">车间与峰谷电价参数</h2>
-            <el-form :model="sForm" label-width="135px" size="small">
+            <el-form :model="sForm" :disabled="!isAdmin" label-width="135px" size="small">
               <el-form-item label="车间名称"><el-input v-model="sForm.plant_name" /></el-form-item>
               <el-form-item label="开班时刻 (时)">
                 <el-input-number v-model="sForm.shift_start_hour" :min="0" :max="23" />
@@ -85,12 +88,12 @@
               <el-table-column prop="label" label="档位" width="75" align="center" />
               <el-table-column label="单价 (元/度)" align="center">
                 <template #default="{ row }">
-                  <el-input-number v-model="row.price" size="small" :min="0.05" :step="0.05" :precision="2" style="width: 115px;" />
+                  <el-input-number v-model="row.price" :disabled="!isAdmin" size="small" :min="0.05" :step="0.05" :precision="2" style="width: 115px;" />
                 </template>
               </el-table-column>
             </el-table>
 
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div v-if="isAdmin" style="display: flex; gap: 8px; flex-wrap: wrap;">
               <el-button type="primary" size="small" :loading="savingSettings" @click="saveSettings">
                 保存参数与电价表
               </el-button>
@@ -200,9 +203,10 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api'
-import { bumpDataVersion, refreshOverview, statusTagMeta, store } from '../store'
+import { bumpDataVersion, canEditMasterData, refreshOverview, statusTagMeta, store } from '../store'
 
 const activeSub = ref('machines')
+const isAdmin = computed(() => canEditMasterData())
 const machines = ref([])
 const agvs = ref([])
 const matrix = ref([])

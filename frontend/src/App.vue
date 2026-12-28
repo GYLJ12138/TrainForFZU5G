@@ -67,8 +67,12 @@
         </el-button>
 
         <el-dropdown trigger="click" @command="handleRoleChange">
-          <el-button size="small" text :icon="User" class="sap-role-btn">
-            {{ currentRoleLabel }}
+          <el-button size="small" text class="sap-role-btn">
+            <span class="sap-role-avatar" :style="{ background: currentRoleMeta.bg }">
+              {{ currentRoleMeta.short }}
+            </span>
+            <span>{{ currentRoleMeta.label }}</span>
+            <span class="sap-role-code">{{ currentRoleMeta.code }}</span>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
@@ -78,7 +82,8 @@
                 :command="r.key"
                 :disabled="store.role === r.key"
               >
-                {{ r.label }}{{ store.role === r.key ? '（当前）' : '' }}
+                <span class="sap-role-avatar sm" :style="{ background: r.bg }">{{ r.short }}</span>
+                <span>{{ r.label }}（{{ r.code }}）{{ store.role === r.key ? '· 当前' : '' }}</span>
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -145,7 +150,7 @@
 import { computed, onMounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Cellphone, FullScreen, Plus, Refresh, User, WarningFilled } from '@element-plus/icons-vue'
+import { Cellphone, FullScreen, Plus, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import { api } from './api'
 import {
   ROLES,
@@ -179,8 +184,8 @@ const VIEW_MAP = {
 
 const navWorkspaces = computed(() => visibleWorkspaces())
 const showEngineEntry = computed(() => canAccessEngine())
-const currentRoleLabel = computed(
-  () => ROLES.find((r) => r.key === store.role)?.label || '排产员'
+const currentRoleMeta = computed(
+  () => ROLES.find((r) => r.key === store.role) || ROLES[0]
 )
 const currentWorkspaceLabel = computed(() => {
   if (store.activeView === 'engine') return '算法引擎'
