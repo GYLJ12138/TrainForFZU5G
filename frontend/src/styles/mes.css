@@ -1485,13 +1485,86 @@ body,
 .gb-sim-metrics {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   font-size: 12px;
   color: var(--sap-text-muted);
 }
-.gb-sim-metrics strong {
-  color: var(--sap-text);
+.gb-sim-kv {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
 }
+.gb-sim-num {
+  display: inline-block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: Consolas, 'Segoe UI', monospace;
+  color: var(--sap-text);
+  margin: 0 3px 0 4px;
+}
+.gb-sim-num.w-2 { width: 22px; }
+.gb-sim-num.w-5 { width: 46px; }
+
+.gb-sim-board {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid var(--sap-border-light);
+  flex-wrap: wrap;
+}
+.gb-sim-machines,
+.gb-sim-agvs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gb-sim-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--sap-border);
+  background: #f8fafc;
+  font-size: 12px;
+  width: 138px;
+  overflow: hidden;
+}
+.gb-sim-chip-id {
+  font-weight: 700;
+  color: var(--sap-text);
+  flex-shrink: 0;
+}
+.gb-sim-chip-text {
+  color: var(--sap-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gb-sim-chip.is-run {
+  background: #edf5ff;
+  border-color: #9ec5fe;
+}
+.gb-sim-chip.is-run .gb-sim-chip-text { color: #0057c2; font-weight: 600; }
+.gb-sim-chip.is-load {
+  background: #e8f5ec;
+  border-color: #9ad1ae;
+}
+.gb-sim-chip.is-load .gb-sim-chip-text { color: #256f3a; font-weight: 600; }
+.gb-sim-chip.is-co {
+  background: #fefbf2;
+  border-color: #e6d3a7;
+}
+.gb-sim-chip.is-co .gb-sim-chip-text { color: #8d5318; font-weight: 600; }
+.gb-sim-chip.is-fault {
+  background: #fdf0f0;
+  border-color: #e6b8b8;
+}
+.gb-sim-chip.is-fault .gb-sim-chip-text { color: #aa0808; font-weight: 600; }
 .gb-sim-cursor {
   position: absolute;
   top: 0;

@@ -121,11 +121,37 @@
       />
 
       <div class="gb-sim-metrics">
-        <span>在产机台 <strong>{{ simSnapshot.activeMachines }}</strong></span>
-        <span>换型中 <strong>{{ simSnapshot.activeChangeovers }}</strong></span>
-        <span>在途 AGV <strong>{{ simSnapshot.activeAgvs }}</strong></span>
-        <span>已完工序 <strong>{{ simSnapshot.doneOps }}/{{ simSnapshot.totalOps }}</strong></span>
-        <span>累计耗电 <strong>{{ simSnapshot.cumKwh }} 度</strong></span>
+        <span class="gb-sim-kv">在产机台<strong class="gb-sim-num w-2">{{ simSnapshot.activeMachines }}</strong></span>
+        <span class="gb-sim-kv">换型中<strong class="gb-sim-num w-2">{{ simSnapshot.activeChangeovers }}</strong></span>
+        <span class="gb-sim-kv">在途 AGV<strong class="gb-sim-num w-2">{{ simSnapshot.activeAgvs }}</strong></span>
+        <span class="gb-sim-kv">已完工序<strong class="gb-sim-num w-5">{{ simSnapshot.doneOps }}/{{ simSnapshot.totalOps }}</strong></span>
+        <span class="gb-sim-kv">累计耗电<strong class="gb-sim-num w-5">{{ simSnapshot.cumKwh.toFixed(1) }}</strong>度</span>
+      </div>
+    </div>
+
+    <!-- 推演实时态势板（固定网格零抖动：每台机台 + 每台 AGV 此刻在做什么） -->
+    <div v-if="simOpen && solution" class="gb-sim-board">
+      <div class="gb-sim-machines">
+        <div
+          v-for="m in simSnapshot.machineStates"
+          :key="`sm-${m.machine_id}`"
+          class="gb-sim-chip"
+          :class="`is-${m.state}`"
+        >
+          <span class="gb-sim-chip-id">M{{ m.machine_id }}</span>
+          <span class="gb-sim-chip-text">{{ m.label }}</span>
+        </div>
+      </div>
+      <div class="gb-sim-agvs">
+        <div
+          v-for="a in simSnapshot.agvStates"
+          :key="`sa-${a.agv_id}`"
+          class="gb-sim-chip"
+          :class="`is-${a.state}`"
+        >
+          <span class="gb-sim-chip-id">AGV{{ a.agv_id }}</span>
+          <span class="gb-sim-chip-text">{{ a.label }}</span>
+        </div>
       </div>
     </div>
 
@@ -490,7 +516,16 @@ function isBarSimDone(bar) {
 const simSnapshot = computed(() => {
   const sol = props.solution
   if (!sol) {
-    return { activeMachines: 0, activeChangeovers: 0, activeAgvs: 0, doneOps: 0, totalOps: 0, cumKwh: 0 }
+    return {
+      activeMachines: 0,
+      activeChangeovers: 0,
+      activeAgvs: 0,
+      doneOps: 0,
+      totalOps: 0,
+      cumKwh: 0,
+      machineStates: [],
+      agvStates: [],
+    }
   }
   const t = Number(simTime.value || 0)
   const factor = Number(store.overview?.settings?.energy_to_kwh ?? 0.02)
@@ -501,11 +536,15 @@ const simSnapshot = computed(() => {
   let activeMachines = 0
   let doneOps = 0
   let cumRawEnergy = 0
+  const activeOpByM = new Map()
   for (const ev of ops) {
     const s = Number(ev.start_time || 0)
     const e = Number(ev.end_time || 0)
     const dur = Math.max(1e-6, e - s)
-    if (t >= s && t < e) activeMachines += 1
+    if (t >= s && t < e) {
+      activeMachines += 1
+      activeOpByM.set(Number(ev.machine_id), ev)
+    }
     if (t >= e) doneOps += 1
     if (t > s) {
       const frac = Math.min(1, (t - s) / dur)
@@ -513,13 +552,44 @@ const simSnapshot = computed(() => {
     }
   }
   let activeChangeovers = 0
+  const activeCoByM = new Map()
   for (const co of cos) {
-    if (t >= Number(co.start_time || 0) && t < Number(co.end_time || 0)) activeChangeovers += 1
+    if (t >= Number(co.start_time || 0) && t < Number(co.end_time || 0)) {
+      activeChangeovers += 1
+      activeCoByM.set(Number(co.machine_id), co)
+    }
   }
   let activeAgvs = 0
+  const activeLegByA = new Map()
   for (const leg of agvs) {
-    if (t >= Number(leg.start_time || 0) && t < Number(leg.end_time || 0)) activeAgvs += 1
+    if (t >= Number(leg.start_time || 0) && t < Number(leg.end_time || 0)) {
+      activeAgvs += 1
+      activeLegByA.set(Number(leg.agv_id), leg)
+    }
   }
+
+  const machineStates = (sol.machine_stats || []).map((m) => {
+    const mid = Number(m.machine_id)
+    if (m.status === 'FAULT') return { machine_id: mid, state: 'fault', label: '故障停机' }
+    const ev = activeOpByM.get(mid)
+    if (ev) return { machine_id: mid, state: 'run', label: `J${ev.job_id}-${ev.op_index} ${ev.stage_name}` }
+    const co = activeCoByM.get(mid)
+    if (co) return { machine_id: mid, state: 'co', label: `换型 ${co.transition_type || ''}`.trim() }
+    return { machine_id: mid, state: 'idle', label: '空闲待料' }
+  })
+
+  const agvStates = (sol.agv_stats || []).map((a) => {
+    const aid = Number(a.agv_id)
+    const leg = activeLegByA.get(aid)
+    if (!leg) return { agv_id: aid, state: 'idle', label: '待命' }
+    const fromTxt = leg.from_loc === 0 ? 'LU' : `M${leg.from_loc}`
+    const toTxt = leg.to_loc === 0 ? 'LU' : `M${leg.to_loc}`
+    if (leg.leg_type === 'loaded') {
+      return { agv_id: aid, state: 'load', label: `重载 J${leg.job_id} ${fromTxt}→${toTxt}` }
+    }
+    return { agv_id: aid, state: 'co', label: `空驶 ${fromTxt}→${toTxt}` }
+  })
+
   return {
     activeMachines,
     activeChangeovers,
@@ -527,6 +597,8 @@ const simSnapshot = computed(() => {
     doneOps,
     totalOps: ops.length,
     cumKwh: Number((cumRawEnergy * factor).toFixed(1)),
+    machineStates,
+    agvStates,
   }
 })
 
