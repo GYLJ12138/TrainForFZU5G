@@ -54,7 +54,7 @@
         <div class="sap-section">
           <div class="sap-section-header">
             <div>
-              <h2 class="sap-title">24 小时车间负荷 × 峰谷分时电价（削峰填谷分析）</h2>
+              <h2 class="sap-title">当班逐小时车间负荷 × 峰谷分时电价（削峰填谷分析）</h2>
             </div>
             <el-button size="small" link type="primary" @click="navigateTo('sequencer', 'load')">
               查看排产甘特图
