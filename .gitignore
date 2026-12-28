@@ -27,3 +27,8 @@ data/mes_production.db
 data/mes_production.db-wal
 data/mes_production.db-shm
 data/outputs/mes_exports/
+
+# PyInstaller 本地桌面打包产物
+build/
+dist/
+*.spec

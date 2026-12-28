@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -22,7 +23,10 @@ from src.core.decoder import decode_three_level
 from src.imitation.behavior_cloning import load_policy_checkpoint
 from src.models.instance import AGVSpec, MachineSpec, OperationSpec, OrderSpec, ProblemInstance
 
-ROOT = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+else:
+    ROOT = Path(__file__).resolve().parent.parent
 BC_MODELS_DIR = ROOT / "data" / "outputs" / "bc_models"
 
 COLOR_RANK = {"LIGHT": 0, "MEDIUM": 1, "DARK": 2}

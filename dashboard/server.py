@@ -13,6 +13,7 @@ import io
 import json
 import socket
 import sqlite3
+import sys
 import tempfile
 import threading
 import uuid
@@ -32,13 +33,20 @@ from src.visualization.plots import (
     plot_single_order_gantt,
 )
 
-ROOT = Path(__file__).resolve().parent.parent
-STATIC_DIR = ROOT / "dashboard" / "static"
+if getattr(sys, "frozen", False):
+    BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    ROOT = Path(sys.executable).resolve().parent
+else:
+    BUNDLE_ROOT = Path(__file__).resolve().parent.parent
+    ROOT = BUNDLE_ROOT
+
+STATIC_DIR = BUNDLE_ROOT / "dashboard" / "static"
 OUTPUT_DIR = ROOT / "data" / "outputs"
+BUNDLE_OUTPUT_DIR = BUNDLE_ROOT / "data" / "outputs"
 FIGURES_DIR = OUTPUT_DIR / "figures"
 EXPORTS_DIR = OUTPUT_DIR / "mes_exports"
-DASHBOARD_JSON = OUTPUT_DIR / "dashboard_data.json"
-SUMMARY_JSON = OUTPUT_DIR / "benchmark_summary.json"
+DASHBOARD_JSON = OUTPUT_DIR / "dashboard_data.json" if (OUTPUT_DIR / "dashboard_data.json").exists() else BUNDLE_OUTPUT_DIR / "dashboard_data.json"
+SUMMARY_JSON = OUTPUT_DIR / "benchmark_summary.json" if (OUTPUT_DIR / "benchmark_summary.json").exists() else BUNDLE_OUTPUT_DIR / "benchmark_summary.json"
 
 app = FastAPI(
     title="纺织智能排产 MES / APS 系统",
@@ -220,7 +228,11 @@ def get_dashboard_data() -> JSONResponse:
         )
     data = json.loads(DASHBOARD_JSON.read_text(encoding="utf-8"))
     data["figures"] = _list_figures()
-    data["data_source_file"] = str(DASHBOARD_JSON.relative_to(ROOT)).replace("\\", "/")
+    try:
+        rel_src = str(DASHBOARD_JSON.relative_to(ROOT)).replace("\\", "/")
+    except ValueError:
+        rel_src = DASHBOARD_JSON.name
+    data["data_source_file"] = rel_src
     return JSONResponse(content=data)
 
 

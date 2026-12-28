@@ -8,6 +8,7 @@ Opcenter Textile APS / MES —— 独立 Windows 原生桌面客户端启动入�
 from __future__ import annotations
 
 import argparse
+import os
 import socket
 import sys
 import threading
@@ -15,10 +16,17 @@ import time
 import urllib.request
 from pathlib import Path
 
+# PyInstaller --windowed 模式下 sys.stdout / sys.stderr 为 None，避免 uvicorn / print 报 isatty 错误
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 import uvicorn
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def _pick_free_port(preferred: int = 18050) -> int:
@@ -50,9 +58,16 @@ def main() -> None:
     args = parser.parse_args()
 
     import webview  # noqa: F401
+    from dashboard.server import app as mes_fastapi_app
 
     port = _pick_free_port(18050)
-    config = uvicorn.Config("dashboard.server:app", host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(
+        mes_fastapi_app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        log_config=None if getattr(sys, "frozen", False) else uvicorn.config.LOGGING_CONFIG,
+    )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True, name="embedded-mes-api")
     thread.start()
