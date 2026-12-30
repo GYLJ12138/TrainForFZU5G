@@ -55,6 +55,7 @@ def _wait_health(port: int, timeout_sec: float = 12.0) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="启动 Opcenter Textile APS / MES 原生桌面客户端")
     parser.add_argument("--check", action="store_true", help="仅自检内嵌服务与 pywebview 环境，不弹出窗口")
+    parser.add_argument("--check-solve", action="store_true", help="额外执行一次真实 ILMPEA 排产求解验证（不弹窗）")
     args = parser.parse_args()
 
     import webview  # noqa: F401
@@ -77,7 +78,14 @@ def main() -> None:
         if not ready:
             raise RuntimeError(f"内嵌 MES 服务未能在 12 秒内启动 (port={port})")
 
-        if args.check:
+        if args.check or args.check_solve:
+            if args.check_solve:
+                from dashboard import server as mes_srv
+
+                res = mes_srv.mes_run_schedule(
+                    mes_srv.ScheduleRunReq(algorithm="ILMPEA", budget_sec=2.0, seed=42, sync=True)
+                )
+                assert res.get("status") == "DONE" and res.get("solutions"), f"solve failed: {res}"
             print(f"[CHECK OK] embedded FastAPI ready on 127.0.0.1:{port}; pywebview imported cleanly.")
             return
 
