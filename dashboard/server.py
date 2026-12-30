@@ -803,9 +803,15 @@ def mes_export_gantt_300dpi(req: GanttExportReq) -> Dict[str, Any]:
     valid_jids = {o["job_id"] for o in sol["order_stats"]}
     target_jid = req.job_id if req.job_id in valid_jids else sol["order_stats"][0]["job_id"]
 
-    overall_paths = plot_overall_gantt(sol, out_dir / "gantt_overall", title_prefix=f"[{sol.get('algorithm', 'ILMPEA')}] ")
-    machine_paths = plot_single_machine_gantt(sol, out_dir / f"gantt_machine_M{target_mid}", machine_id=target_mid)
-    order_paths = plot_single_order_gantt(sol, out_dir / f"gantt_order_J{target_jid}", job_id=target_jid)
+    try:
+        overall_paths = plot_overall_gantt(sol, out_dir / "gantt_overall", title_prefix=f"[{sol.get('algorithm', 'ILMPEA')}] ")
+        machine_paths = plot_single_machine_gantt(sol, out_dir / f"gantt_machine_M{target_mid}", machine_id=target_mid)
+        order_paths = plot_single_order_gantt(sol, out_dir / f"gantt_order_J{target_jid}", job_id=target_jid)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"300 DPI 甘特图渲染失败（{type(exc).__name__}）：{exc}",
+        ) from exc
 
     def _to_item(label: str, paths: List[Path]) -> Dict[str, str]:
         png_p = next(p for p in paths if p.suffix == ".png")

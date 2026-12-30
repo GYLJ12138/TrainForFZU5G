@@ -86,6 +86,13 @@ def main() -> None:
                     mes_srv.ScheduleRunReq(algorithm="ILMPEA", budget_sec=2.0, seed=42, sync=True)
                 )
                 assert res.get("status") == "DONE" and res.get("solutions"), f"solve failed: {res}"
+                exp = mes_srv.mes_export_gantt_300dpi(
+                    mes_srv.GanttExportReq(run_id=res["run_id"], solution_idx=0)
+                )
+                assert len(exp.get("files", [])) == 3, f"gantt export failed: {exp}"
+                for item in exp["files"]:
+                    assert Path(item["png_file"]).stat().st_size > 0, f"missing png: {item}"
+                    assert Path(item["svg_file"]).stat().st_size > 0, f"missing svg: {item}"
             print(f"[CHECK OK] embedded FastAPI ready on 127.0.0.1:{port}; pywebview imported cleanly.")
             return
 
