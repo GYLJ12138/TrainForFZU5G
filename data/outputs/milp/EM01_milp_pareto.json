@@ -8,7 +8,7 @@
       "pe": 10619.7,
       "ie": 1035.0,
       "te": 427.0,
-      "solve_time_sec": 117.358,
+      "solve_time_sec": 91.612,
       "status": "Optimal",
       "assignments": {
         "operations": [
@@ -150,11 +150,11 @@
     {
       "epsilon": 536.0,
       "cmax": 508.0,
-      "tec": 11811.7,
+      "tec": 11805.7,
       "pe": 10539.7,
-      "ie": 888.0,
-      "te": 384.0,
-      "solve_time_sec": 180.119,
+      "ie": 876.0,
+      "te": 390.0,
+      "solve_time_sec": 180.105,
       "status": "TimeLimit_Feasible",
       "assignments": {
         "operations": [
@@ -162,9 +162,9 @@
             "job_id": 1,
             "op_index": 1,
             "machine_id": 2,
-            "agv_id": 1,
+            "agv_id": 2,
             "start_time": 71.0,
-            "arrive_time": 46.0
+            "arrive_time": 24.0
           },
           {
             "job_id": 1,
@@ -187,8 +187,8 @@
             "op_index": 1,
             "machine_id": 3,
             "agv_id": 1,
-            "start_time": 26.0,
-            "arrive_time": 26.0
+            "start_time": 22.0,
+            "arrive_time": 22.0
           },
           {
             "job_id": 2,
@@ -196,7 +196,7 @@
             "machine_id": 2,
             "agv_id": 1,
             "start_time": 194.0,
-            "arrive_time": 191.0
+            "arrive_time": 187.0
           },
           {
             "job_id": 2,
@@ -210,7 +210,7 @@
             "job_id": 3,
             "op_index": 1,
             "machine_id": 1,
-            "agv_id": 2,
+            "agv_id": 1,
             "start_time": 4.0,
             "arrive_time": 4.0
           },
@@ -234,7 +234,7 @@
             "job_id": 4,
             "op_index": 1,
             "machine_id": 2,
-            "agv_id": 1,
+            "agv_id": 2,
             "start_time": 6.0,
             "arrive_time": 6.0
           },
@@ -258,9 +258,9 @@
             "job_id": 5,
             "op_index": 1,
             "machine_id": 1,
-            "agv_id": 2,
+            "agv_id": 1,
             "start_time": 91.0,
-            "arrive_time": 18.0
+            "arrive_time": 88.0
           },
           {
             "job_id": 5,
@@ -282,14 +282,14 @@
         "LM": {
           "1": 219.0,
           "2": 260.0,
-          "3": 176.0,
+          "3": 172.0,
           "4": 497.0,
           "5": 508.0,
           "6": 485.0
         },
         "LA": {
           "1": 272.0,
-          "2": 18.0
+          "2": 24.0
         }
       }
     },
@@ -300,7 +300,7 @@
       "pe": 10297.3,
       "ie": 976.0,
       "te": 395.0,
-      "solve_time_sec": 180.124,
+      "solve_time_sec": 180.106,
       "status": "TimeLimit_Feasible",
       "assignments": {
         "operations": [
@@ -446,7 +446,7 @@
       "pe": 10367.0,
       "ie": 876.0,
       "te": 414.0,
-      "solve_time_sec": 180.115,
+      "solve_time_sec": 180.102,
       "status": "TimeLimit_Feasible",
       "assignments": {
         "operations": [
@@ -592,7 +592,7 @@
       "pe": 10277.9,
       "ie": 779.0,
       "te": 516.0,
-      "solve_time_sec": 180.119,
+      "solve_time_sec": 180.096,
       "status": "TimeLimit_Feasible",
       "assignments": {
         "operations": [
@@ -738,7 +738,7 @@
       "pe": 10227.6,
       "ie": 718.0,
       "te": 394.0,
-      "solve_time_sec": 180.105,
+      "solve_time_sec": 180.089,
       "status": "TimeLimit_Feasible",
       "assignments": {
         "operations": [
