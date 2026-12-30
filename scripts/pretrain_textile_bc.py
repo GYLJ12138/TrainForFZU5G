@@ -144,8 +144,8 @@ def main() -> None:
         fusion_interval=40,
         search_interval=15,
         search_trials=40,
-        use_enhanced_state=True,
-        use_ranked_switching=True,
+        use_enhanced_state=bool(ilm_raw["use_enhanced_state"]),
+        use_ranked_switching=bool(ilm_raw["use_ranked_switching"]),
         switch_patience=int(ilm_raw["switch_patience"]),
         prob_temperature=float(ilm_raw["prob_temperature"]),
     )
