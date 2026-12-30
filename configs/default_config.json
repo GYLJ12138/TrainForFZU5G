@@ -6,7 +6,7 @@
     "fusion_interval": 100,
     "search_interval": 20,
     "search_trials": 40,
-    "use_enhanced_state": true,
+    "use_enhanced_state": false,
     "use_ranked_switching": true,
     "switch_patience": 3,
     "prob_temperature": 0.67
@@ -18,7 +18,7 @@
     "epochs": 40,
     "learning_rate": 0.003,
     "dropout": 0.0,
-    "use_summary_features": true,
+    "use_summary_features": false,
     "soft_targets": true,
     "use_layernorm": true,
     "trials_per_op": 2
